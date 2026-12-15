@@ -1,0 +1,365 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/constants/thresholds.dart';
+import '../../core/network/api_exception.dart';
+import '../../core/providers.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/widgets/empty_state.dart';
+import '../../core/widgets/error_state.dart';
+import '../../core/widgets/section_header.dart';
+import '../dashboard/models/device.dart';
+import 'alert_rule_editor.dart';
+import 'alerts_controller.dart';
+import 'helpers/alert_grouping.dart';
+import 'models/alert_item.dart';
+import 'models/alert_rule.dart';
+
+class AlertsScreen extends ConsumerWidget {
+  const AlertsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Alerts'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Alerts'),
+              Tab(text: 'Rules'),
+            ],
+          ),
+        ),
+        body: const TabBarView(
+          children: [
+            _AlertsTab(),
+            _RulesTab(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AlertsTab extends ConsumerWidget {
+  const _AlertsTab();
+
+  String _deviceName(List<Device> devices, String deviceId) {
+    for (final d in devices) {
+      if (d.deviceId == deviceId) return d.name;
+    }
+    return deviceId;
+  }
+
+  Future<void> _ack(BuildContext context, WidgetRef ref, AlertItem alert) async {
+    try {
+      await ref.read(alertsControllerProvider.notifier).acknowledge(alert.id);
+    } catch (e) {
+      if (!context.mounted) return;
+      final colors = Theme.of(context).colorScheme;
+      final message = e is ApiException ? e.message : 'Could not acknowledge alert.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message), backgroundColor: colors.error));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final alertsState = ref.watch(alertsControllerProvider);
+    final devices = ref.watch(devicesProvider).valueOrNull ?? const <Device>[];
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return alertsState.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => ErrorState(
+        message: e is ApiException ? e.message : 'Unable to load alerts.',
+        onRetry: () => ref.read(alertsControllerProvider.notifier).refresh(),
+      ),
+      data: (alerts) {
+        if (alerts.isEmpty) {
+          return RefreshIndicator(
+            onRefresh: () => ref.read(alertsControllerProvider.notifier).refresh(),
+            child: ListView(
+              children: const [
+                SizedBox(height: 120),
+                EmptyState(
+                  icon: Icons.check_circle_outline,
+                  title: 'No alerts. Your field looks healthy.',
+                ),
+              ],
+            ),
+          );
+        }
+
+        final groups = groupAlertsByDay(alerts);
+        return RefreshIndicator(
+          onRefresh: () => ref.read(alertsControllerProvider.notifier).refresh(),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 24),
+            children: [
+              for (final group in groups) ...[
+                SectionHeader(title: group.label),
+                for (final alert in group.items)
+                  _AlertRow(
+                    alert: alert,
+                    deviceName: _deviceName(devices, alert.deviceId),
+                    colors: colors,
+                    textTheme: textTheme,
+                    onAcknowledge: () => _ack(context, ref, alert),
+                  ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AlertRow extends StatelessWidget {
+  const _AlertRow({
+    required this.alert,
+    required this.deviceName,
+    required this.colors,
+    required this.textTheme,
+    required this.onAcknowledge,
+  });
+
+  final AlertItem alert;
+  final String deviceName;
+  final ColorScheme colors;
+  final TextTheme textTheme;
+  final VoidCallback onAcknowledge;
+
+  @override
+  Widget build(BuildContext context) {
+    final unacked = !alert.acknowledged;
+    final card = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Material(
+        color: unacked ? colors.secondary.withValues(alpha: 0.35) : colors.surface,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.outline.withValues(alpha: 0.8)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: unacked ? colors.warning : colors.onSurface.withValues(alpha: 0.45),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      alert.message,
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: unacked ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '$deviceName  •  Value ${Formatters.number(alert.value)}  •  ${Formatters.alertTime(alert.createdAt)}',
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontSize: 12,
+                        color: colors.onSurface.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    if (unacked) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: onAcknowledge,
+                          child: const Text('Acknowledge'),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!unacked) return card;
+
+    return Dismissible(
+      key: ValueKey('alert-${alert.id}'),
+      direction: DismissDirection.startToEnd,
+      confirmDismiss: (_) async {
+        onAcknowledge();
+        return false;
+      },
+      background: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        alignment: Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: colors.primary,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(Icons.check, color: colors.onPrimary),
+      ),
+      child: card,
+    );
+  }
+}
+
+class _RulesTab extends ConsumerWidget {
+  const _RulesTab();
+
+  String _formatRuleTitle(AlertRule rule) {
+    final meta = SensorThresholds.metaFor(rule.metric);
+    final unitSuffix = meta.unit.isEmpty ? '' : ' ${meta.unit}';
+    return '${meta.label} ${rule.operator} ${Formatters.number(rule.threshold)}$unitSuffix on ${rule.deviceId}';
+  }
+
+  Future<bool> _confirmDelete(BuildContext context, AlertRule rule) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete rule?'),
+        content: Text('Remove "${_formatRuleTitle(rule)}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _deleteWithUndo(BuildContext context, WidgetRef ref, AlertRule rule) async {
+    final controller = ref.read(alertRulesControllerProvider.notifier);
+    try {
+      await controller.deleteRule(rule);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Rule deleted'),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () {
+                controller.restoreRule(rule);
+              },
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!context.mounted) return;
+      final colors = Theme.of(context).colorScheme;
+      final message = e is ApiException ? e.message : 'Could not delete rule.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message), backgroundColor: colors.error));
+    }
+  }
+
+  Future<void> _toggleRule(
+    BuildContext context,
+    WidgetRef ref,
+    AlertRule rule,
+    bool enabled,
+  ) async {
+    try {
+      await ref.read(alertRulesControllerProvider.notifier).toggleEnabled(rule, enabled);
+    } catch (e) {
+      if (!context.mounted) return;
+      final colors = Theme.of(context).colorScheme;
+      final message = e is ApiException ? e.message : 'Could not update rule.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message), backgroundColor: colors.error));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rulesState = ref.watch(alertRulesControllerProvider);
+    final colors = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => showAlertRuleEditor(context),
+        icon: const Icon(Icons.add),
+        label: const Text('Add rule'),
+      ),
+      body: rulesState.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => ErrorState(
+          message: e is ApiException ? e.message : 'Unable to load alert rules.',
+          onRetry: () => ref.read(alertRulesControllerProvider.notifier).refresh(),
+        ),
+        data: (rules) {
+          if (rules.isEmpty) {
+            return EmptyState(
+              icon: Icons.rule_outlined,
+              title: 'No alert rules yet',
+              subtitle: 'Create a rule to get notified when sensor readings cross a threshold.',
+              actionLabel: 'Add rule',
+              onAction: () => showAlertRuleEditor(context),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: () => ref.read(alertRulesControllerProvider.notifier).refresh(),
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              itemCount: rules.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final rule = rules[index];
+                return Dismissible(
+                  key: ValueKey('rule-${rule.id}'),
+                  direction: DismissDirection.endToStart,
+                  confirmDismiss: (_) => _confirmDelete(context, rule),
+                  onDismissed: (_) => _deleteWithUndo(context, ref, rule),
+                  background: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    alignment: Alignment.centerRight,
+                    decoration: BoxDecoration(
+                      color: colors.error,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(Icons.delete_outline, color: colors.onError),
+                  ),
+                  child: Card(
+                    child: ListTile(
+                      onTap: () => showAlertRuleEditor(context, existingRule: rule),
+                      title: Text(_formatRuleTitle(rule)),
+                      trailing: Switch(
+                        value: rule.enabled,
+                        onChanged: (value) => _toggleRule(context, ref, rule, value),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

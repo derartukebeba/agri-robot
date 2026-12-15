@@ -1,0 +1,27 @@
+name: agri_robot_app
+description: Farmer app for the AI agricultural robot
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  go_router: ^14.0.0
+  dio: ^5.4.0
+  flutter_secure_storage: ^9.0.0
+  web_socket_channel: ^3.0.0
+  fl_chart: ^0.68.0
+  intl: ^0.19.0
+  firebase_core: ^3.0.0
+  firebase_messaging: ^15.0.0
+  flutter_local_notifications: ^17.0.0
+  google_maps_flutter: ^2.6.0
+  google_fonts: ^6.3.3
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+flutter:
+  uses-material-design: true
