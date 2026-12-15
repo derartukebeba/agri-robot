@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'core/live/live_event.dart';
 import 'core/providers.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/main_nav_shell.dart';
 import 'features/alerts/alerts_screen.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_screen.dart';
@@ -13,7 +14,16 @@ import 'features/auth/splash_screen.dart';
 import 'features/dashboard/add_device_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/dashboard/device_detail_screen.dart';
+import 'features/map/field_editor_screen.dart';
+import 'features/map/fields_list_screen.dart';
+import 'features/map/map_screen.dart';
+import 'features/map/mission_planner_screen.dart';
+import 'features/map/missions_list_screen.dart';
+import 'features/operations/operations_screen.dart';
 import 'features/robot/robot_control_screen.dart';
+import 'features/schedules/schedule_detail_screen.dart';
+import 'features/schedules/schedule_editor_screen.dart';
+import 'features/schedules/schedules_screen.dart';
 import 'features/settings/notification_settings_screen.dart';
 import 'features/settings/settings_screen.dart';
 
@@ -51,7 +61,44 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
-      GoRoute(path: '/dashboard', builder: (_, __) => const DashboardScreen()),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            MainNavShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard',
+                builder: (_, __) => const DashboardScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/map',
+                builder: (_, __) => const MapScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/schedules',
+                builder: (_, __) => const SchedulesScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/alerts',
+                builder: (_, __) => const AlertsScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
       GoRoute(path: '/devices/add', builder: (_, __) => const AddDeviceScreen()),
       GoRoute(
         path: '/device/:id',
@@ -61,7 +108,36 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/robot/:id',
         builder: (_, s) => RobotControlScreen(deviceId: s.pathParameters['id']!),
       ),
-      GoRoute(path: '/alerts', builder: (_, __) => const AlertsScreen()),
+      GoRoute(path: '/fields', builder: (_, __) => const FieldsListScreen()),
+      GoRoute(path: '/fields/edit', builder: (_, __) => const FieldEditorScreen()),
+      GoRoute(
+        path: '/fields/edit/:id',
+        builder: (_, s) => FieldEditorScreen(
+          fieldId: int.tryParse(s.pathParameters['id'] ?? ''),
+        ),
+      ),
+      GoRoute(path: '/missions', builder: (_, __) => const MissionsListScreen()),
+      GoRoute(path: '/missions/edit', builder: (_, __) => const MissionPlannerScreen()),
+      GoRoute(
+        path: '/missions/edit/:id',
+        builder: (_, s) => MissionPlannerScreen(
+          missionId: int.tryParse(s.pathParameters['id'] ?? ''),
+        ),
+      ),
+      GoRoute(path: '/schedules/new', builder: (_, __) => const ScheduleEditorScreen()),
+      GoRoute(
+        path: '/schedules/edit/:id',
+        builder: (_, s) => ScheduleEditorScreen(
+          scheduleId: int.tryParse(s.pathParameters['id'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: '/schedules/:id/runs',
+        builder: (_, s) => ScheduleDetailScreen(
+          scheduleId: int.parse(s.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(path: '/operations', builder: (_, __) => const OperationsScreen()),
       GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
       GoRoute(
         path: '/settings/notifications',
@@ -124,7 +200,15 @@ class _AgriAppState extends ConsumerState<AgriApp> with WidgetsBindingObserver {
   void _navigateToRoute(String route) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ref.read(routerProvider).push(route);
+      final router = ref.read(routerProvider);
+      if (route == '/dashboard' ||
+          route == '/map' ||
+          route == '/schedules' ||
+          route == '/alerts') {
+        router.go(route);
+      } else {
+        router.push(route);
+      }
     });
   }
 
@@ -216,7 +300,7 @@ class _AgriAppState extends ConsumerState<AgriApp> with WidgetsBindingObserver {
           content: Text(event.alert.message),
           action: SnackBarAction(
             label: 'View',
-            onPressed: () => ref.read(routerProvider).push('/alerts'),
+            onPressed: () => ref.read(routerProvider).go('/alerts'),
           ),
         ),
       );

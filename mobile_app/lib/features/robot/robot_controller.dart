@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/geo/geo_utils.dart';
 import '../../core/live/live_event.dart';
 import '../../core/live/live_service.dart';
 import '../../core/providers.dart';
@@ -77,6 +78,18 @@ class RobotController extends AutoDisposeFamilyNotifier<RobotControlState, Strin
 
   Future<CommandOutcome?> goTo(double lat, double lon) =>
       _executeCommand('goto', params: {'lat': lat, 'lon': lon});
+
+  Future<CommandOutcome?> runMission({
+    required int missionId,
+    required List<GeoPoint> waypoints,
+  }) =>
+      _executeCommand(
+        'run_mission',
+        params: {
+          'mission_id': missionId,
+          'waypoints': waypoints.map((w) => w.toList()).toList(),
+        },
+      );
 
   /// Used only when kEnableManualDrive is turned on for hardware hold-to-move.
   Future<void> sendManualMove(String direction, {double speed = 0.5}) async {

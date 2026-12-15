@@ -5,10 +5,14 @@ import '../features/auth/auth_controller.dart';
 import '../features/dashboard/models/device.dart';
 import '../features/dashboard/models/sensor_reading.dart';
 import '../features/dashboard/models/series_point.dart';
+import '../features/map/models/field_model.dart';
+import '../features/map/models/mission_model.dart';
 import '../features/robot/models/robot_command.dart';
 import '../features/robot/models/robot_status.dart';
+import '../features/schedules/models/schedule_model.dart';
 import 'api_client.dart';
 import 'config.dart';
+import 'geo/geo_utils.dart';
 import 'live/live_event.dart';
 import 'live/live_service.dart';
 import 'push/push_service.dart';
@@ -365,6 +369,7 @@ class RobotStatusNotifier extends StateNotifier<AsyncValue<RobotStatus>> {
       'battery': data['battery'] ?? prev?.battery,
       'lat': data['lat'] ?? prev?.lat,
       'lon': data['lon'] ?? prev?.lon,
+      'heading': data['heading'] ?? prev?.heading,
       'current_task': data.containsKey('current_task') ? data['current_task'] : prev?.currentTask,
     });
     state = AsyncValue.data(next);
@@ -434,3 +439,24 @@ class CommandHistoryNotifier extends StateNotifier<AsyncValue<List<RobotCommand>
     }
   }
 }
+
+final fieldsProvider = FutureProvider<List<FieldModel>>((ref) async {
+  return ref.read(apiProvider).fields();
+});
+
+final missionsProvider = FutureProvider<List<MissionModel>>((ref) async {
+  return ref.read(apiProvider).missions();
+});
+
+final robotTrackProvider = FutureProvider.autoDispose
+    .family<List<TrackPoint>, ({String deviceId, String range})>((ref, args) async {
+  return ref.read(apiProvider).robotTrack(args.deviceId, range: args.range);
+});
+
+final scheduleRunsProvider =
+    FutureProvider.autoDispose.family<List<ScheduleRunModel>, int>((ref, id) async {
+  return ref.read(apiProvider).scheduleRuns(id);
+});
+
+/// Optional target coordinate to center the map on (e.g. "Show on map" from Operations).
+final mapFocusTargetProvider = StateProvider<GeoPoint?>((ref) => null);

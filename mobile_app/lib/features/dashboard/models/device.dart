@@ -7,6 +7,8 @@ class Device {
     this.fieldName,
     required this.online,
     this.lastSeen,
+    this.lat,
+    this.lon,
   });
 
   final int id;
@@ -16,6 +18,8 @@ class Device {
   final String? fieldName;
   final bool online;
   final DateTime? lastSeen;
+  final double? lat;
+  final double? lon;
 
   bool get isSoilNode => kind == 'soil_node';
 
@@ -29,6 +33,8 @@ class Device {
       fieldName: json['field_name'] as String?,
       online: json['online'] as bool? ?? false,
       lastSeen: rawLastSeen != null ? DateTime.tryParse(rawLastSeen) : null,
+      lat: (json['lat'] as num?)?.toDouble(),
+      lon: (json['lon'] as num?)?.toDouble(),
     );
   }
 }

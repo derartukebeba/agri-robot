@@ -121,7 +121,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(width: 4),
           IconButton(
             tooltip: 'Alerts',
-            onPressed: () => context.push('/alerts'),
+            onPressed: () => context.go('/alerts'),
             icon: Badge(
               isLabelVisible: unackedCount > 0,
               label: Text('$unackedCount'),
@@ -138,7 +138,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           PopupMenuButton<String>(
             tooltip: 'Menu',
             onSelected: (value) {
-              if (value == 'notifications') {
+              if (value == 'fields') {
+                context.push('/fields');
+              } else if (value == 'missions') {
+                context.push('/missions');
+              } else if (value == 'operations') {
+                context.push('/operations');
+              } else if (value == 'notifications') {
                 context.push('/settings/notifications');
               } else if (value == 'settings') {
                 context.push('/settings');
@@ -147,6 +153,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'fields',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.layers_outlined),
+                  title: Text('Fields'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'missions',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.route_outlined),
+                  title: Text('Missions'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'operations',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.history_outlined),
+                  title: Text('Operation Log'),
+                ),
+              ),
               PopupMenuItem(
                 value: 'notifications',
                 child: ListTile(
@@ -211,7 +241,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   onlineCount: onlineCount,
                   totalCount: devices.length,
                   latestAlert: latestAlert,
-                  onTapAlert: () => context.push('/alerts'),
+                  onTapAlert: () => context.go('/alerts'),
                 ),
                 const SizedBox(height: 16),
                 for (final device in devices) ...[

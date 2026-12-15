@@ -4,8 +4,12 @@ import '../features/alerts/models/alert_rule.dart';
 import '../features/dashboard/models/device.dart';
 import '../features/dashboard/models/sensor_reading.dart';
 import '../features/dashboard/models/series_point.dart';
+import '../features/map/models/field_model.dart';
+import '../features/map/models/mission_model.dart';
+import '../features/operations/models/operation_log_model.dart';
 import '../features/robot/models/robot_command.dart';
 import '../features/robot/models/robot_status.dart';
+import '../features/schedules/models/schedule_model.dart';
 import '../features/settings/models/notification_settings.dart';
 import 'config.dart';
 import 'network/api_exception.dart';
@@ -230,5 +234,206 @@ class ApiClient {
 
   Future<void> sendTestNotification() => _guard(() async {
         await dio.post('/push-tokens/test');
+      });
+
+  // Fields
+  Future<List<FieldModel>> fields() => _guard(() async {
+        final list = (await dio.get('/fields')).data as List<dynamic>;
+        return list
+            .map((e) => FieldModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+  Future<FieldModel> createField({
+    required String name,
+    required List<List<double>> boundary,
+  }) =>
+      _guard(() async {
+        final response = await dio.post(
+          '/fields',
+          data: {'name': name, 'boundary': boundary},
+        );
+        return FieldModel.fromJson(response.data as Map<String, dynamic>);
+      });
+
+  Future<FieldModel> updateField(
+    int id, {
+    String? name,
+    List<List<double>>? boundary,
+  }) =>
+      _guard(() async {
+        final data = <String, dynamic>{
+          if (name != null) 'name': name,
+          if (boundary != null) 'boundary': boundary,
+        };
+        final response = await dio.put('/fields/$id', data: data);
+        return FieldModel.fromJson(response.data as Map<String, dynamic>);
+      });
+
+  Future<void> deleteField(int id) => _guard(() async {
+        await dio.delete('/fields/$id');
+      });
+
+  // Missions
+  Future<List<MissionModel>> missions() => _guard(() async {
+        final list = (await dio.get('/missions')).data as List<dynamic>;
+        return list
+            .map((e) => MissionModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+  Future<MissionModel> createMission({
+    required String name,
+    required int fieldId,
+    required List<List<double>> waypoints,
+    required String taskType,
+  }) =>
+      _guard(() async {
+        final response = await dio.post(
+          '/missions',
+          data: {
+            'name': name,
+            'field_id': fieldId,
+            'waypoints': waypoints,
+            'task_type': taskType,
+          },
+        );
+        return MissionModel.fromJson(response.data as Map<String, dynamic>);
+      });
+
+  Future<MissionModel> updateMission(
+    int id, {
+    String? name,
+    int? fieldId,
+    List<List<double>>? waypoints,
+    String? taskType,
+  }) =>
+      _guard(() async {
+        final data = <String, dynamic>{
+          if (name != null) 'name': name,
+          if (fieldId != null) 'field_id': fieldId,
+          if (waypoints != null) 'waypoints': waypoints,
+          if (taskType != null) 'task_type': taskType,
+        };
+        final response = await dio.put('/missions/$id', data: data);
+        return MissionModel.fromJson(response.data as Map<String, dynamic>);
+      });
+
+  Future<void> deleteMission(int id) => _guard(() async {
+        await dio.delete('/missions/$id');
+      });
+
+  // Schedules
+  Future<List<ScheduleModel>> schedules() => _guard(() async {
+        final list = (await dio.get('/schedules')).data as List<dynamic>;
+        return list
+            .map((e) => ScheduleModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+  Future<ScheduleModel> createSchedule({
+    required String deviceId,
+    required int missionId,
+    required String name,
+    required String repeat,
+    required String startTimeUtc,
+    List<int> weekdays = const [],
+    String? startDateUtc,
+    bool enabled = true,
+  }) =>
+      _guard(() async {
+        final response = await dio.post(
+          '/schedules',
+          data: {
+            'device_id': deviceId,
+            'mission_id': missionId,
+            'name': name,
+            'repeat': repeat,
+            'start_time': startTimeUtc,
+            'weekdays': weekdays,
+            if (startDateUtc != null) 'start_date': startDateUtc,
+            'enabled': enabled,
+          },
+        );
+        return ScheduleModel.fromJson(response.data as Map<String, dynamic>);
+      });
+
+  Future<ScheduleModel> updateSchedule(
+    int id, {
+    bool? enabled,
+    String? startTimeUtc,
+    List<int>? weekdays,
+    String? repeat,
+    String? startDateUtc,
+    String? name,
+    String? deviceId,
+    int? missionId,
+  }) =>
+      _guard(() async {
+        final data = <String, dynamic>{
+          if (enabled != null) 'enabled': enabled,
+          if (startTimeUtc != null) 'start_time': startTimeUtc,
+          if (weekdays != null) 'weekdays': weekdays,
+          if (repeat != null) 'repeat': repeat,
+          if (startDateUtc != null) 'start_date': startDateUtc,
+          if (name != null) 'name': name,
+          if (deviceId != null) 'device_id': deviceId,
+          if (missionId != null) 'mission_id': missionId,
+        };
+        final response = await dio.patch('/schedules/$id', data: data);
+        return ScheduleModel.fromJson(response.data as Map<String, dynamic>);
+      });
+
+  Future<void> deleteSchedule(int id) => _guard(() async {
+        await dio.delete('/schedules/$id');
+      });
+
+  Future<List<ScheduleRunModel>> scheduleRuns(int scheduleId) => _guard(() async {
+        final list =
+            (await dio.get('/schedules/$scheduleId/runs')).data as List<dynamic>;
+        return list
+            .map((e) => ScheduleRunModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+  // Operations & Track
+  Future<List<OperationLogModel>> operations({
+    String? deviceId,
+    String? type,
+    DateTime? from,
+    DateTime? to,
+    int? limit,
+    int? offset,
+  }) =>
+      _guard(() async {
+        final params = <String, dynamic>{
+          if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+          if (type != null && type.isNotEmpty) 'type': type,
+          if (from != null) 'from': from.toUtc().toIso8601String(),
+          if (to != null) 'to': to.toUtc().toIso8601String(),
+          if (limit != null) 'limit': limit,
+          if (offset != null) 'offset': offset,
+        };
+        final list =
+            (await dio.get('/operations', queryParameters: params)).data
+                as List<dynamic>;
+        return list
+            .map((e) => OperationLogModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+
+  Future<List<TrackPoint>> robotTrack(
+    String deviceId, {
+    String range = '24h',
+  }) =>
+      _guard(() async {
+        final list = (await dio.get(
+          '/devices/$deviceId/track',
+          queryParameters: {'range': range},
+        ))
+            .data as List<dynamic>;
+        return list
+            .map((e) => TrackPoint.fromJson(e as Map<String, dynamic>))
+            .toList();
       });
 }

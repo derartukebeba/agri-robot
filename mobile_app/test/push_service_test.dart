@@ -53,8 +53,10 @@ class _FakePushApiClient extends ApiClient {
 
 void main() {
   group('PushRouteValidator', () {
-    test('allows /alerts, /robot/<id>, and /device/<id>', () {
+    test('allows /alerts, /map, /schedules, /robot/<id>, and /device/<id>', () {
       expect(PushRouteValidator.isAllowed('/alerts'), isTrue);
+      expect(PushRouteValidator.isAllowed('/map'), isTrue);
+      expect(PushRouteValidator.isAllowed('/schedules'), isTrue);
       expect(PushRouteValidator.isAllowed('/robot/rover-01'), isTrue);
       expect(PushRouteValidator.isAllowed('/device/node_001.a'), isTrue);
       expect(PushRouteValidator.sanitize('/robot/r1'), '/robot/r1');

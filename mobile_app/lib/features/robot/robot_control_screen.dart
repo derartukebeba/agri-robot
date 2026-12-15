@@ -5,6 +5,8 @@ import '../../core/providers.dart';
 import '../../core/widgets/error_state.dart';
 import '../../core/widgets/section_header.dart';
 import '../dashboard/models/device.dart';
+import '../map/models/field_model.dart';
+import '../map/models/mission_model.dart';
 import 'models/robot_command.dart';
 import 'models/robot_status.dart';
 import 'robot_controller.dart';
@@ -275,19 +277,51 @@ class RobotControlScreen extends ConsumerWidget {
                 GoToLocationCard(
                   enabled: isOnline && !controlState.isBusy,
                   loading: controlState.activeAction == 'goto',
-                  onSend: (lat, lon) async {
+                  robotLat: currentStatus.lat,
+                  robotLon: currentStatus.lon,
+                  fields: ref.watch(fieldsProvider).valueOrNull ?? const <FieldModel>[],
+                  onSend: (lat, lon, safetyWarning) async {
+                    final warningLine =
+                        safetyWarning != null ? '\n\nWarning: $safetyWarning' : '';
                     final ok = await _confirmAction(
                       context,
                       title: 'Send robot here?',
                       message:
-                          'Navigate $robotName to (${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}).',
+                          'Navigate $robotName to (${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}).$warningLine',
                       confirmLabel: 'Send',
                     );
                     if (!ok || !context.mounted) return;
                     await _runGuardedCommand(
                       context,
                       ref,
-                      () => ref.read(robotControllerProvider(deviceId).notifier).goTo(lat, lon),
+                      () => ref
+                          .read(robotControllerProvider(deviceId).notifier)
+                          .goTo(lat, lon),
+                    );
+                  },
+                ),
+                const SizedBox(height: 16),
+                _RunMissionCard(
+                  enabled: isOnline && !controlState.isBusy,
+                  loading: controlState.activeAction == 'run_mission',
+                  onRunMission: (mission) async {
+                    final ok = await _confirmAction(
+                      context,
+                      title: 'Run mission?',
+                      message:
+                          'Run "${mission.name}" (${mission.waypoints.length} waypoints) on $robotName.',
+                      confirmLabel: 'Run',
+                    );
+                    if (!ok || !context.mounted) return;
+                    await _runGuardedCommand(
+                      context,
+                      ref,
+                      () => ref
+                          .read(robotControllerProvider(deviceId).notifier)
+                          .runMission(
+                            missionId: mission.id,
+                            waypoints: mission.waypoints,
+                          ),
                     );
                   },
                 ),
@@ -355,6 +389,100 @@ class _OfflineBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RunMissionCard extends ConsumerStatefulWidget {
+  const _RunMissionCard({
+    required this.enabled,
+    required this.loading,
+    required this.onRunMission,
+  });
+
+  final bool enabled;
+  final bool loading;
+  final Future<void> Function(MissionModel mission) onRunMission;
+
+  @override
+  ConsumerState<_RunMissionCard> createState() => _RunMissionCardState();
+}
+
+class _RunMissionCardState extends ConsumerState<_RunMissionCard> {
+  int? _selectedMissionId;
+
+  @override
+  Widget build(BuildContext context) {
+    final missionsAsync = ref.watch(missionsProvider);
+    final missions = missionsAsync.valueOrNull ?? const <MissionModel>[];
+    if (_selectedMissionId == null && missions.isNotEmpty) {
+      _selectedMissionId = missions.first.id;
+    }
+    final selected =
+        missions.where((m) => m.id == _selectedMissionId).firstOrNull;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Run mission',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            if (missionsAsync.isLoading && missions.isEmpty)
+              const LinearProgressIndicator()
+            else if (missions.isEmpty)
+              const Text('No saved missions yet. Plan one from the Map tab.')
+            else ...[
+              DropdownButtonFormField<int>(
+                initialValue:
+                    missions.any((m) => m.id == _selectedMissionId)
+                        ? _selectedMissionId
+                        : null,
+                decoration: const InputDecoration(
+                  labelText: 'Saved mission',
+                  prefixIcon: Icon(Icons.route_outlined),
+                ),
+                items: [
+                  for (final m in missions)
+                    DropdownMenuItem(
+                      value: m.id,
+                      child: Text('${m.name} (${m.waypoints.length} pts)'),
+                    ),
+                ],
+                onChanged: widget.enabled && !widget.loading
+                    ? (val) => setState(() => _selectedMissionId = val)
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: widget.enabled &&
+                          !widget.loading &&
+                          selected != null
+                      ? () => widget.onRunMission(selected)
+                      : null,
+                  icon: widget.loading
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Theme.of(context).colorScheme.onPrimary,
+                          ),
+                        )
+                      : const Icon(Icons.play_arrow_outlined),
+                  label: const Text('Run mission'),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

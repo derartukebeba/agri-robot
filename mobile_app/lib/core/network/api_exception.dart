@@ -53,4 +53,9 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+
+  static String friendlyMessage(Object error) {
+    if (error is ApiException) return error.message;
+    return 'Something went wrong. Please try again.';
+  }
 }

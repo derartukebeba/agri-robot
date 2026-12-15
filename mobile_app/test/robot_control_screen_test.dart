@@ -7,6 +7,8 @@ import 'package:agri_robot_app/core/providers.dart';
 import 'package:agri_robot_app/core/storage/token_storage.dart';
 import 'package:agri_robot_app/core/theme/app_theme.dart';
 import 'package:agri_robot_app/features/dashboard/models/device.dart';
+import 'package:agri_robot_app/features/map/models/field_model.dart';
+import 'package:agri_robot_app/features/map/models/mission_model.dart';
 import 'package:agri_robot_app/features/robot/models/robot_command.dart';
 import 'package:agri_robot_app/features/robot/models/robot_status.dart';
 import 'package:agri_robot_app/features/robot/robot_control_screen.dart';
@@ -33,6 +35,12 @@ class _OfflineFakeApiClient extends ApiClient {
 
   @override
   Future<List<RobotCommand>> commandHistory(String deviceId) async => const [];
+
+  @override
+  Future<List<FieldModel>> fields() async => const [];
+
+  @override
+  Future<List<MissionModel>> missions() async => const [];
 }
 
 void main() {
@@ -83,7 +91,7 @@ void main() {
     );
     final gotoButton = tester.widget<ButtonStyleButton>(
       find.ancestor(
-        of: find.text('Send robot here'),
+        of: find.text('Pick on map'),
         matching: find.bySubtype<ButtonStyleButton>(),
       ).first,
     );

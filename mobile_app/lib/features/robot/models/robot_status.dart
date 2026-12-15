@@ -50,6 +50,7 @@ class RobotStatus {
     required this.battery,
     this.lat,
     this.lon,
+    this.heading,
     this.currentTask,
   });
 
@@ -60,6 +61,7 @@ class RobotStatus {
   final double battery;
   final double? lat;
   final double? lon;
+  final double? heading;
   final String? currentTask;
 
   bool get isIdle => mode == RobotMode.idle && (currentTask == null || currentTask!.isEmpty);
@@ -89,6 +91,7 @@ class RobotStatus {
       battery: (json['battery'] as num?)?.toDouble() ?? 0.0,
       lat: (json['lat'] as num?)?.toDouble(),
       lon: (json['lon'] as num?)?.toDouble(),
+      heading: (json['heading'] as num?)?.toDouble(),
       currentTask: json['current_task'] as String?,
     );
   }
