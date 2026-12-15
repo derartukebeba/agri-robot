@@ -5,7 +5,7 @@ import paho.mqtt.client as mqtt
 from ..config import settings
 from ..database import SessionLocal
 from .. import models
-from . import influx_service, alert_engine
+from . import alert_engine, influx_service, push_service
 from .ws_manager import manager
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -30,6 +30,7 @@ def _update_device_status(device_id: str, data: dict):
         d = db.query(models.Device).filter_by(device_id=device_id).first()
         if not d:
             return
+        prev_mode = d.mode
         now = datetime.utcnow()
         d.last_seen = now
         d.status_updated_at = now
@@ -45,6 +46,22 @@ def _update_device_status(device_id: str, data: dict):
         if "current_task" in data:
             d.current_task = data["current_task"]
         db.commit()
+
+        if d.mode == "error" and prev_mode != "error" and d.owner_id is not None:
+            push_service.notify_user(
+                db,
+                d.owner_id,
+                title=f"{d.name} error",
+                body=f"{d.name} reported an error state.",
+                data={
+                    "type": "robot",
+                    "device_id": device_id,
+                    "route": f"/robot/{device_id}",
+                },
+                channel_id="robot_events",
+                category="robot",
+                critical=True,
+            )
     finally:
         db.close()
 
@@ -91,6 +108,22 @@ def _on_message(c, userdata, msg):
                 cmd.status = cmd_status or cmd.status
                 db.commit()
                 cmd_status = cmd.status
+                if cmd_status == "done" and cmd.action in {"start", "goto"}:
+                    dev = db.query(models.Device).filter_by(device_id=device_id).first()
+                    dev_name = dev.name if dev else device_id
+                    push_service.notify_user(
+                        db,
+                        cmd.user_id,
+                        title=f"{dev_name} task finished",
+                        body=f"Command '{cmd.action}' completed.",
+                        data={
+                            "type": "robot",
+                            "device_id": device_id,
+                            "route": f"/robot/{device_id}",
+                        },
+                        channel_id="robot_events",
+                        category="robot",
+                    )
         finally:
             db.close()
         manager.send_to_device_owner(

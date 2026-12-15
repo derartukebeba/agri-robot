@@ -135,10 +135,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             icon: const Icon(Icons.add),
             onPressed: () => context.push('/devices/add'),
           ),
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout),
-            onPressed: _confirmLogout,
+          PopupMenuButton<String>(
+            tooltip: 'Menu',
+            onSelected: (value) {
+              if (value == 'notifications') {
+                context.push('/settings/notifications');
+              } else if (value == 'settings') {
+                context.push('/settings');
+              } else if (value == 'logout') {
+                _confirmLogout();
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'notifications',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.notifications_active_outlined),
+                  title: Text('Notifications'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.settings_outlined),
+                  title: Text('Settings'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'logout',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.logout),
+                  title: Text('Log out'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

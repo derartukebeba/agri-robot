@@ -73,3 +73,19 @@ class CommandOut(BaseModel):
 
 class PushTokenIn(BaseModel):
     token: str
+    platform: str = "android"
+    device_label: Optional[str] = None
+
+class PushTokenDeleteIn(BaseModel):
+    token: str
+
+class NotificationSettingsIn(BaseModel):
+    alerts_enabled: bool = True
+    robot_events_enabled: bool = True
+    quiet_hours_enabled: bool = False
+    quiet_start: str = "22:00"
+    quiet_end: str = "06:00"
+    timezone: str = "Africa/Addis_Ababa"
+
+class NotificationSettingsOut(NotificationSettingsIn):
+    class Config: from_attributes = True

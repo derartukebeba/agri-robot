@@ -11,6 +11,7 @@ import 'api_client.dart';
 import 'config.dart';
 import 'live/live_event.dart';
 import 'live/live_service.dart';
+import 'push/push_service.dart';
 import 'storage/token_storage.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>((_) => const TokenStorage());
@@ -73,6 +74,34 @@ final liveServiceProvider = Provider<LiveService>((ref) {
   ref.listen<String>(serverUrlProvider, (_, next) {
     service.setWsBaseUrl(AppConfig.wsUrlFor(next));
   });
+  ref.onDispose(() {
+    service.dispose();
+  });
+  return service;
+});
+
+final pushStateProvider = StateNotifierProvider<PushStateNotifier, PushState>(
+  (ref) => PushStateNotifier(),
+);
+
+class PushStateNotifier extends StateNotifier<PushState> {
+  PushStateNotifier() : super(const PushState());
+
+  void update(PushState next) {
+    if (mounted) state = next;
+  }
+}
+
+final pushServiceProvider = Provider<PushService>((ref) {
+  final service = PushService(
+    storage: ref.read(tokenStorageProvider),
+    apiClient: ref.read(apiProvider),
+    onStateChanged: (next) {
+      Future.microtask(() {
+        ref.read(pushStateProvider.notifier).update(next);
+      });
+    },
+  );
   ref.onDispose(() {
     service.dispose();
   });

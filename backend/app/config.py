@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-secret"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
+    fcm_credentials_file: str = ""
 
     class Config:
         env_file = ".env"

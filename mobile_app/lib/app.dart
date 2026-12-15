@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,8 @@ import 'features/dashboard/add_device_screen.dart';
 import 'features/dashboard/dashboard_screen.dart';
 import 'features/dashboard/device_detail_screen.dart';
 import 'features/robot/robot_control_screen.dart';
+import 'features/settings/notification_settings_screen.dart';
+import 'features/settings/settings_screen.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
@@ -59,6 +62,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => RobotControlScreen(deviceId: s.pathParameters['id']!),
       ),
       GoRoute(path: '/alerts', builder: (_, __) => const AlertsScreen()),
+      GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
+      GoRoute(
+        path: '/settings/notifications',
+        builder: (_, __) => const NotificationSettingsScreen(),
+      ),
     ],
   );
 });
@@ -74,24 +82,71 @@ class _AgriAppState extends ConsumerState<AgriApp> with WidgetsBindingObserver {
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   final Set<int> _shownAlertIds = {};
   bool _inForeground = true;
+  bool _permissionDialogOpen = false;
+  String? _queuedNotificationRoute;
+  StreamSubscription<String>? _tapSub;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Future.microtask(() => _syncLiveSocket(ref.read(authControllerProvider)));
+    Future.microtask(() {
+      _setupPushListeners();
+      _syncAuthState(ref.read(authControllerProvider));
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _tapSub?.cancel();
     super.dispose();
+  }
+
+  void _setupPushListeners() {
+    final push = ref.read(pushServiceProvider);
+    final initialRoute = push.consumePendingRoute();
+    if (initialRoute != null) {
+      _handleNotificationRoute(initialRoute);
+    }
+    _tapSub = push.tappedRoutes.listen(_handleNotificationRoute);
+  }
+
+  void _handleNotificationRoute(String route) {
+    final authStatus = ref.read(authControllerProvider);
+    if (authStatus == AuthStatus.authenticated) {
+      _navigateToRoute(route);
+    } else {
+      _queuedNotificationRoute = route;
+    }
+  }
+
+  void _navigateToRoute(String route) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(routerProvider).push(route);
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _inForeground = state == AppLifecycleState.resumed;
     _syncLiveSocket(ref.read(authControllerProvider));
+  }
+
+  Future<void> _syncAuthState(AuthStatus authStatus) async {
+    _syncLiveSocket(authStatus);
+    final push = ref.read(pushServiceProvider);
+    await push.syncAfterAuth(authenticated: authStatus == AuthStatus.authenticated);
+
+    if (authStatus == AuthStatus.authenticated) {
+      final pending = _queuedNotificationRoute;
+      if (pending != null) {
+        _queuedNotificationRoute = null;
+        _navigateToRoute(pending);
+      }
+      await _maybeShowPermissionExplanation();
+    }
   }
 
   void _syncLiveSocket(AuthStatus authStatus) {
@@ -103,12 +158,54 @@ class _AgriAppState extends ConsumerState<AgriApp> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _maybeShowPermissionExplanation() async {
+    if (_permissionDialogOpen || !mounted) return;
+    final push = ref.read(pushServiceProvider);
+    final shouldPrompt = await push.shouldPromptPermission();
+    if (!shouldPrompt || !mounted) return;
+    if (ref.read(authControllerProvider) != AuthStatus.authenticated) return;
+
+    final navContext = ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted) return;
+
+    _permissionDialogOpen = true;
+    try {
+      final allow = await showDialog<bool>(
+        context: navContext,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Enable alerts'),
+          content: const Text(
+            'Get alerts when soil moisture is low or the robot needs attention.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Not now'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Allow'),
+            ),
+          ],
+        ),
+      );
+      if (allow == true) {
+        await push.requestPermission();
+      } else {
+        await push.markPermissionPromptDeclined();
+      }
+    } finally {
+      _permissionDialogOpen = false;
+    }
+  }
+
   void _showAlertSnackBar(AlertEvent event) {
     if (_shownAlertIds.contains(event.alert.id)) return;
     _shownAlertIds.add(event.alert.id);
     if (_shownAlertIds.length > 200) {
       _shownAlertIds.remove(_shownAlertIds.first);
     }
+    ref.read(pushServiceProvider).markAlertShown(event.alert.id);
 
     final messenger = _messengerKey.currentState;
     if (messenger == null) return;
@@ -128,7 +225,7 @@ class _AgriAppState extends ConsumerState<AgriApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     ref.listen<AuthStatus>(authControllerProvider, (_, next) {
-      _syncLiveSocket(next);
+      _syncAuthState(next);
     });
 
     ref.listen<AsyncValue<LiveEvent>>(liveEventsProvider, (_, next) {

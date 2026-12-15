@@ -34,6 +34,7 @@ class AuthController extends StateNotifier<AuthStatus> {
   }
 
   Future<void> logout() async {
+    await _ref.read(pushServiceProvider).unregisterToken();
     await _ref.read(liveServiceProvider).disconnect(resetSession: true);
     await _ref.read(tokenStorageProvider).deleteToken();
     _invalidateUserData();

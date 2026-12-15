@@ -5,13 +5,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from .database import Base, engine
 from .routers import auth, devices, telemetry, alerts, commands, ws
 from .services import mqtt_service
-from .services.device_status import mark_timed_out_commands
+from .services.device_status import check_offline_robots, mark_timed_out_commands
 
 async def _command_timeout_loop():
     while True:
         await asyncio.sleep(5)
         try:
             mark_timed_out_commands()
+            check_offline_robots()
         except Exception:
             pass
 

@@ -62,5 +62,20 @@ class Command(Base):
 class PushToken(Base):
     __tablename__ = "push_tokens"
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id"))
-    token = Column(String(255), unique=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    token = Column(String(255), unique=True, index=True)
+    platform = Column(String(20), default="android")
+    device_label = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_used_at = Column(DateTime, default=datetime.utcnow)
+
+class NotificationSettings(Base):
+    __tablename__ = "notification_settings"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), unique=True, index=True)
+    alerts_enabled = Column(Boolean, default=True)
+    robot_events_enabled = Column(Boolean, default=True)
+    quiet_hours_enabled = Column(Boolean, default=False)
+    quiet_start = Column(String(5), default="22:00")
+    quiet_end = Column(String(5), default="06:00")
+    timezone = Column(String(64), default="Africa/Addis_Ababa")

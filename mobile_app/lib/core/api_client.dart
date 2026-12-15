@@ -6,6 +6,7 @@ import '../features/dashboard/models/sensor_reading.dart';
 import '../features/dashboard/models/series_point.dart';
 import '../features/robot/models/robot_command.dart';
 import '../features/robot/models/robot_status.dart';
+import '../features/settings/models/notification_settings.dart';
 import 'config.dart';
 import 'network/api_exception.dart';
 import 'storage/token_storage.dart';
@@ -193,5 +194,41 @@ class ApiClient {
   Future<RobotCommand> commandStatus(String cmdId) => _guard(() async {
         final data = (await dio.get('/commands/status/$cmdId')).data as Map<String, dynamic>;
         return RobotCommand.fromJson(data);
+      });
+
+  Future<void> registerPushToken({
+    required String token,
+    required String platform,
+    String? deviceLabel,
+  }) =>
+      _guard(() async {
+        await dio.post(
+          '/push-tokens',
+          data: {
+            'token': token,
+            'platform': platform,
+            if (deviceLabel != null && deviceLabel.isNotEmpty) 'device_label': deviceLabel,
+          },
+        );
+      });
+
+  Future<void> unregisterPushToken(String token) => _guard(() async {
+        await dio.delete('/push-tokens', data: {'token': token});
+      });
+
+  Future<NotificationSettings> notificationSettings() => _guard(() async {
+        final data = (await dio.get('/notification-settings')).data as Map<String, dynamic>;
+        return NotificationSettings.fromJson(data);
+      });
+
+  Future<NotificationSettings> updateNotificationSettings(NotificationSettings settings) =>
+      _guard(() async {
+        final data =
+            (await dio.put('/notification-settings', data: settings.toJson())).data as Map<String, dynamic>;
+        return NotificationSettings.fromJson(data);
+      });
+
+  Future<void> sendTestNotification() => _guard(() async {
+        await dio.post('/push-tokens/test');
       });
 }
