@@ -109,18 +109,32 @@ def compute_next_run_at(
 
 
 def _robot_skip_reason(
+    db: Session,
     dev: Optional[models.Device],
     now: datetime,
+    slot_at: Optional[datetime] = None,
 ) -> Optional[str]:
+    if slot_at is not None and (now - slot_at).total_seconds() > 300:
+        return "server_down"
     if dev is None or not is_device_online(dev, now=now):
-        return "Robot offline"
+        return "robot_offline"
+    active_lease = (
+        db.query(models.ControlLease)
+        .filter(
+            models.ControlLease.device_id == dev.device_id,
+            models.ControlLease.expires_at > now,
+        )
+        .first()
+    )
+    if active_lease is not None or dev.mode in {"manual", "paused"}:
+        return "manual_control"
     if dev.battery is not None and dev.battery < LOW_BATTERY_THRESHOLD:
-        return "Battery below 30%"
+        return "low_battery"
     if (dev.current_task and str(dev.current_task).strip()) or dev.mode in {
         "auto",
         "returning",
     }:
-        return "Robot already running a task"
+        return "already_running"
     return None
 
 
@@ -179,7 +193,7 @@ def run_due_schedules(
                 .filter_by(device_id=sched.device_id, owner_id=sched.owner_id)
                 .first()
             )
-            skip_reason = _robot_skip_reason(dev, current)
+            skip_reason = _robot_skip_reason(session, dev, current, slot_at=slot_at)
             if skip_reason is not None:
                 run = models.ScheduleRun(
                     schedule_id=sched.id,

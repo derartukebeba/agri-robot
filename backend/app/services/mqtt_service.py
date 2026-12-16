@@ -4,12 +4,18 @@ from datetime import datetime, timedelta
 import paho.mqtt.client as mqtt
 from ..config import settings
 from ..database import SessionLocal
-from .. import models
+from .. import models, schemas
 from . import alert_engine, geo, influx_service, push_service, scheduler_service
 from .ws_manager import manager
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 ALLOWED_OPERATIONS = {"monitor", "seed", "weed", "spray"}
+_DETAILS_VALIDATORS = {
+    "monitor": schemas.MonitorDetailsIn,
+    "seed": schemas.SeedDetailsIn,
+    "weed": schemas.WeedDetailsIn,
+    "spray": schemas.SprayDetailsIn,
+}
 
 
 def _on_connect(c, userdata, flags, rc, props=None):
@@ -54,6 +60,15 @@ def _update_device_status(device_id: str, data: dict):
             d.lon = float(data["lon"])
         if "current_task" in data:
             d.current_task = data["current_task"]
+        if isinstance(data.get("modules"), list):
+            normalized = [
+                str(m).strip().lower()
+                for m in data["modules"]
+                if str(m).strip().lower() in ALLOWED_OPERATIONS
+            ]
+            d.modules = normalized or ["monitor"]
+        if "manual_drive" in data and data["manual_drive"] is not None:
+            d.manual_drive = bool(data["manual_drive"])
 
         if (
             d.lat is not None
@@ -120,10 +135,49 @@ def _parse_event_datetime(raw: object) -> datetime:
     return datetime.utcnow()
 
 
-def _record_operation(device_id: str, data: dict) -> None:
+def _store_dead_letter(
+    device_id: str,
+    topic: str,
+    raw_payload: str,
+    error: str,
+) -> None:
+    db = SessionLocal()
+    try:
+        db.add(
+            models.DeadLetterOperation(
+                device_id=device_id,
+                topic=topic,
+                payload=raw_payload[:4000],
+                error=error[:255],
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def _record_operation(
+    device_id: str,
+    topic: str,
+    raw_payload: str,
+    data: dict,
+) -> None:
     op_type = str(data.get("type", "")).strip().lower()
     if op_type not in ALLOWED_OPERATIONS:
+        _store_dead_letter(device_id, topic, raw_payload, f"Unsupported operation type: {op_type}")
         return
+
+    validator_cls = _DETAILS_VALIDATORS[op_type]
+    raw_details = data.get("details")
+    if not isinstance(raw_details, dict):
+        _store_dead_letter(device_id, topic, raw_payload, "details must be a JSON object")
+        return
+    try:
+        validated_details = validator_cls(**raw_details).model_dump(exclude_none=True)
+    except Exception as exc:
+        _store_dead_letter(device_id, topic, raw_payload, str(exc))
+        return
+
     lat = data.get("lat")
     lon = data.get("lon")
     if lat is not None and lon is not None and geo.is_valid_coord(lat, lon):
@@ -138,18 +192,36 @@ def _record_operation(device_id: str, data: dict) -> None:
     try:
         dev = db.query(models.Device).filter_by(device_id=device_id).first()
         if not dev:
+            _store_dead_letter(device_id, topic, raw_payload, "Unknown device_id")
             return
-        db.add(
-            models.OperationLog(
-                device_id=device_id,
-                type=op_type,
-                lat=lat_val,
-                lon=lon_val,
-                ts=op_ts,
-                details=data.get("details"),
-            )
+        row = models.OperationLog(
+            device_id=device_id,
+            type=op_type,
+            lat=lat_val,
+            lon=lon_val,
+            ts=op_ts,
+            details=validated_details,
         )
+        db.add(row)
         db.commit()
+        db.refresh(row)
+
+        manager.send_to_device_owner(
+            device_id,
+            {
+                "type": "operation",
+                "data": {
+                    "id": row.id,
+                    "device_id": row.device_id,
+                    "type": row.type,
+                    "lat": row.lat,
+                    "lon": row.lon,
+                    "ts": row.ts.isoformat(),
+                    "details": row.details,
+                },
+                "ts": _extract_ts(data),
+            },
+        )
     finally:
         db.close()
 
@@ -164,10 +236,23 @@ def _on_message(c, userdata, msg):
     try:
         parts = msg.topic.split("/")        # agri/<id>/telemetry/soil
         device_id, kind = parts[1], parts[2]
-        data = json.loads(msg.payload)
-        if not isinstance(data, dict):
-            return
     except Exception:
+        return
+
+    raw_text = (
+        msg.payload.decode("utf-8", errors="replace")
+        if isinstance(msg.payload, (bytes, bytearray))
+        else str(msg.payload)
+    )
+    try:
+        data = json.loads(raw_text)
+        if not isinstance(data, dict):
+            if kind == "operation":
+                _store_dead_letter(device_id, msg.topic, raw_text, "Payload must be a JSON object")
+            return
+    except Exception as exc:
+        if kind == "operation":
+            _store_dead_letter(device_id, msg.topic, raw_text, f"Invalid JSON: {exc}")
         return
 
     ts = _extract_ts(data)
@@ -230,13 +315,20 @@ def _on_message(c, userdata, msg):
         )
     elif kind == "operation":
         _touch_device(device_id)
-        _record_operation(device_id, data)
+        _record_operation(device_id, msg.topic, raw_text, data)
 
 def publish_command(device_id, cmd_id, action, params, qos: int = 1):
     client.publish(
         f"agri/{device_id}/cmd",
         json.dumps({"cmd_id": cmd_id, "action": action, "params": params}),
         qos=qos,
+    )
+
+def publish_drive(device_id: str, vx: float, wz: float, seq: int, ts: int):
+    client.publish(
+        f"agri/{device_id}/drive",
+        json.dumps({"vx": vx, "wz": wz, "seq": seq, "ts": ts}),
+        qos=0,
     )
 
 def start():

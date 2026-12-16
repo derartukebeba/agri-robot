@@ -6,20 +6,24 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..security import current_user
-from ..services import geo, mqtt_service
+from ..services import audit_service, geo, lease_service, mqtt_service
 from ..services.device_status import is_device_online
 
 router = APIRouter(prefix="/commands", tags=["commands"])
 ALLOWED = {
     "start",
     "stop",
+    "pause",
+    "resume",
+    "return_to_base",
     "emergency_stop",
     "goto",
     "set_mode",
     "move",
     "run_mission",
 }
-ALLOWED_MODES = {"auto", "manual"}
+ALLOWED_MODES = {"auto", "manual", "idle"}
+AUDITED_ACTIONS = {"set_mode", "pause", "resume", "emergency_stop"}
 RATE_LIMIT_PER_MINUTE = 10
 
 def _validate_params(action: str, params: dict) -> None:
@@ -40,7 +44,7 @@ def _validate_params(action: str, params: dict) -> None:
     elif action == "set_mode":
         mode = params.get("mode")
         if mode not in ALLOWED_MODES:
-            raise HTTPException(400, "set_mode requires mode in ['auto', 'manual']")
+            raise HTTPException(400, "set_mode requires mode in ['auto', 'manual', 'idle']")
     elif action == "run_mission":
         mission_id = params.get("mission_id")
         waypoints = params.get("waypoints")
@@ -62,15 +66,25 @@ def _validate_params(action: str, params: dict) -> None:
 
 @router.post("/{device_id}", response_model=schemas.CommandOut)
 def send(device_id: str, body: schemas.CommandIn, db: Session = Depends(get_db), user=Depends(current_user)):
-    dev = db.query(models.Device).filter_by(device_id=device_id, owner_id=user.id).first()
+    is_emergency = body.action == "emergency_stop"
+    dev = (
+        db.query(models.Device).filter_by(device_id=device_id).first()
+        if is_emergency
+        else db.query(models.Device).filter_by(device_id=device_id, owner_id=user.id).first()
+    )
     if not dev:
+        raise HTTPException(404, "Device not found")
+    if not is_emergency and dev.owner_id != user.id:
         raise HTTPException(404, "Device not found")
     if body.action not in ALLOWED:
         raise HTTPException(400, "Unsupported action")
 
     _validate_params(body.action, body.params)
 
-    is_emergency = body.action == "emergency_stop"
+    if body.action == "set_mode" and body.params.get("mode") == "manual":
+        if lease_service.has_valid_lease(db, device_id, user.id) is None:
+            raise HTTPException(409, "Valid control lease required for manual mode")
+
     if not is_emergency:
         online = is_device_online(dev)
         if dev.online and not online:
@@ -100,7 +114,16 @@ def send(device_id: str, body: schemas.CommandIn, db: Session = Depends(get_db),
         action=body.action,
         params=body.params,
     )
-    db.add(c); db.commit(); db.refresh(c)
+    db.add(c)
+    if body.action in AUDITED_ACTIONS:
+        audit_service.record_audit(
+            db,
+            user_id=user.id,
+            device_id=device_id,
+            action=body.action,
+            details=body.params if body.action == "set_mode" else {},
+        )
+    db.commit(); db.refresh(c)
     mqtt_service.publish_command(
         device_id,
         c.cmd_id,

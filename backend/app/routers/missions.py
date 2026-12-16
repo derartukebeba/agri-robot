@@ -3,18 +3,34 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..security import current_user
-from ..services import geo
+from ..services import geo, lease_service
 
 router = APIRouter(prefix="/missions", tags=["missions"])
-FUTURE_TASK_TYPES = {"seed", "weed", "spray"}
 
 
-def _validate_task_type(task_type: str) -> str:
+def _validate_task_type(task_type: str, db: Session, owner_id: int) -> str:
     cleaned = task_type.strip().lower()
-    if cleaned in FUTURE_TASK_TYPES:
-        raise HTTPException(400, "Not available yet")
-    if cleaned != "monitor":
+    if cleaned not in lease_service.SUPPORTED_MODULES:
         raise HTTPException(400, "Unsupported task_type")
+
+    robots = (
+        db.query(models.Device)
+        .filter(
+            models.Device.owner_id == owner_id,
+            models.Device.kind != "soil_node",
+        )
+        .all()
+    )
+    if not robots:
+        active_modules = {"monitor"}
+    else:
+        active_modules = set()
+        for r in robots:
+            mods = r.modules if isinstance(r.modules, list) and r.modules else ["monitor"]
+            active_modules.update(str(m).lower() for m in mods)
+
+    if cleaned not in active_modules:
+        raise HTTPException(400, "Module not installed on this robot")
     return cleaned
 
 
@@ -37,7 +53,7 @@ def create_mission(
     name = body.name.strip()
     if not name:
         raise HTTPException(400, "Mission name is required")
-    task_type = _validate_task_type(body.task_type)
+    task_type = _validate_task_type(body.task_type, db, user.id)
 
     field = db.query(models.Field).filter_by(id=body.field_id, owner_id=user.id).first()
     if not field:
@@ -84,7 +100,7 @@ def update_mission(
         m.name = name
 
     if body.task_type is not None:
-        m.task_type = _validate_task_type(body.task_type)
+        m.task_type = _validate_task_type(body.task_type, db, user.id)
 
     if body.waypoints is not None or body.field_id is not None:
         raw_waypoints = body.waypoints if body.waypoints is not None else (m.waypoints or [])

@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..security import current_user
+from ..services import geo, lease_service
 from ..services.device_status import is_device_online
 from ..services.ws_manager import manager
 
@@ -48,7 +50,103 @@ def device_status(device_id: str, db: Session = Depends(get_db), user=Depends(cu
         lon=d.lon,
         current_task=d.current_task,
         status_updated_at=d.status_updated_at,
+        manual_drive=bool(d.manual_drive),
+        base_lat=d.base_lat,
+        base_lon=d.base_lon,
     )
+
+
+@router.put("/{device_id}", response_model=schemas.DeviceOut)
+def update_device(
+    device_id: str,
+    body: schemas.DeviceUpdateIn,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    d = db.query(models.Device).filter_by(device_id=device_id, owner_id=user.id).first()
+    if not d:
+        raise HTTPException(404, "Device not found")
+    if body.name is not None:
+        cleaned = body.name.strip()
+        if not cleaned:
+            raise HTTPException(400, "Device name cannot be empty")
+        d.name = cleaned
+    if body.field_name is not None:
+        d.field_name = body.field_name.strip() or None
+    if (body.base_lat is not None) ^ (body.base_lon is not None):
+        raise HTTPException(400, "Both base_lat and base_lon must be provided together")
+    if body.base_lat is not None and body.base_lon is not None:
+        if not geo.is_valid_coord(body.base_lat, body.base_lon):
+            raise HTTPException(400, "Invalid base coordinates")
+        d.base_lat = float(body.base_lat)
+        d.base_lon = float(body.base_lon)
+    db.commit()
+    db.refresh(d)
+    return d
+
+
+@router.get("/{device_id}/capabilities", response_model=schemas.DeviceCapabilitiesOut)
+def device_capabilities(
+    device_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    d = db.query(models.Device).filter_by(device_id=device_id, owner_id=user.id).first()
+    if not d:
+        raise HTTPException(404, "Device not found")
+    active = d.modules if isinstance(d.modules, list) and d.modules else ["monitor"]
+    return schemas.DeviceCapabilitiesOut(
+        modules=lease_service.SUPPORTED_MODULES,
+        active=active,
+        manual_drive=bool(d.manual_drive),
+    )
+
+
+@router.post("/{device_id}/control/acquire", response_model=schemas.ControlLeaseOut)
+def acquire_control(
+    device_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    d = db.query(models.Device).filter_by(device_id=device_id).first()
+    if not d:
+        raise HTTPException(404, "Device not found")
+    lease, holder_name = lease_service.acquire_lease(db, device_id, user)
+    if holder_name is not None:
+        return JSONResponse(
+            status_code=423,
+            content={
+                "holder_name": holder_name,
+                "detail": f"{holder_name} is controlling this robot",
+            },
+        )
+    return schemas.ControlLeaseOut(lease_id=lease.lease_id, expires_at=lease.expires_at)
+
+
+@router.post("/{device_id}/control/heartbeat", response_model=schemas.ControlHeartbeatOut)
+def heartbeat_control(
+    device_id: str,
+    body: schemas.ControlLeaseIdIn,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    lease = lease_service.heartbeat_lease(db, device_id, user.id, body.lease_id)
+    if lease is None:
+        raise HTTPException(409, "Control lease missing or expired")
+    return schemas.ControlHeartbeatOut(expires_at=lease.expires_at)
+
+
+@router.post("/{device_id}/control/release")
+def release_control(
+    device_id: str,
+    body: schemas.ControlLeaseIdIn,
+    db: Session = Depends(get_db),
+    user=Depends(current_user),
+):
+    released = lease_service.release_lease(db, device_id, user.id, body.lease_id)
+    if not released:
+        raise HTTPException(404, "Control lease not found")
+    return {"ok": True}
 
 
 @router.get("/{device_id}/track", response_model=list[schemas.PositionPointOut])

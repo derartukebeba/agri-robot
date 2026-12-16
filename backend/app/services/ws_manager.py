@@ -1,9 +1,12 @@
 import asyncio
+from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field
 import time
 from typing import Iterable, Optional
 from fastapi import WebSocket
+
+MAX_DRIVE_FRAMES_PER_SEC = 20
 
 
 @dataclass
@@ -14,6 +17,8 @@ class ClientConnection:
     subscribed_device_ids: set[str] = field(default_factory=set)
     last_pong: float = field(default_factory=time.monotonic)
     ping_task: Optional[asyncio.Task] = None
+    drive_timestamps: deque[float] = field(default_factory=deque)
+    active_lease_ids: set[str] = field(default_factory=set)
 
 
 class Manager:
@@ -59,16 +64,40 @@ class Manager:
         with suppress(Exception):
             await conn.ws.close(code=code, reason=reason)
 
-    def disconnect(self, ws: WebSocket):
+    def disconnect(self, ws: WebSocket) -> set[str]:
         try:
             current = asyncio.current_task()
         except RuntimeError:
             current = None
+        cleared_leases: set[str] = set()
         for conn in list(self.clients):
             if conn.ws is ws:
+                cleared_leases.update(conn.active_lease_ids)
                 self.clients.remove(conn)
                 if conn.ping_task and conn.ping_task is not current and not conn.ping_task.done():
                     conn.ping_task.cancel()
+        return cleared_leases
+
+    def allow_drive_frame(self, ws: WebSocket, now: Optional[float] = None) -> bool:
+        t = now if now is not None else time.monotonic()
+        cutoff = t - 1.0
+        for conn in self.clients:
+            if conn.ws is ws:
+                while conn.drive_timestamps and conn.drive_timestamps[0] <= cutoff:
+                    conn.drive_timestamps.popleft()
+                if len(conn.drive_timestamps) >= MAX_DRIVE_FRAMES_PER_SEC:
+                    return False
+                conn.drive_timestamps.append(t)
+                return True
+        return False
+
+    def track_lease(self, ws: WebSocket, lease_id: str) -> None:
+        if not lease_id:
+            return
+        for conn in self.clients:
+            if conn.ws is ws:
+                conn.active_lease_ids.add(lease_id)
+                break
 
     def mark_pong(self, ws: WebSocket) -> None:
         for conn in self.clients:

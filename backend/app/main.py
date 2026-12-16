@@ -15,7 +15,7 @@ from .routers import (
     telemetry,
     ws,
 )
-from .services import mqtt_service, scheduler_service
+from .services import lease_service, mqtt_service, scheduler_service
 from .services.device_status import check_offline_robots, mark_timed_out_commands
 
 async def _command_timeout_loop():
@@ -24,6 +24,14 @@ async def _command_timeout_loop():
         try:
             mark_timed_out_commands()
             check_offline_robots()
+        except Exception:
+            pass
+
+async def _lease_cleanup_loop():
+    while True:
+        await asyncio.sleep(1)
+        try:
+            lease_service.cleanup_expired_leases()
         except Exception:
             pass
 
@@ -40,14 +48,18 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)   # use Alembic migrations in production
     mqtt_service.start()
     timeout_task = asyncio.create_task(_command_timeout_loop())
+    lease_task = asyncio.create_task(_lease_cleanup_loop())
     scheduler_task = asyncio.create_task(_scheduler_loop())
     try:
         yield
     finally:
         timeout_task.cancel()
+        lease_task.cancel()
         scheduler_task.cancel()
         with suppress(asyncio.CancelledError):
             await timeout_task
+        with suppress(asyncio.CancelledError):
+            await lease_task
         with suppress(asyncio.CancelledError):
             await scheduler_task
         mqtt_service.stop()

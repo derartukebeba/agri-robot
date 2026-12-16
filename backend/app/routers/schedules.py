@@ -36,6 +36,11 @@ def create_schedule(
     if not mission:
         raise HTTPException(404, "Mission not found")
 
+    requested_type = (body.task_type or mission.task_type or "monitor").strip().lower()
+    active_modules = set(dev.modules if isinstance(dev.modules, list) and dev.modules else ["monitor"])
+    if requested_type not in active_modules:
+        raise HTTPException(400, "Module not installed on this robot")
+
     try:
         next_run_at = scheduler_service.compute_next_run_at(
             repeat=body.repeat,
@@ -89,6 +94,19 @@ def update_schedule(
         if not mission:
             raise HTTPException(404, "Mission not found")
         sched.mission_id = mission.id
+
+    target_dev = db.query(models.Device).filter_by(device_id=sched.device_id, owner_id=user.id).first()
+    target_mission = db.query(models.Mission).filter_by(id=sched.mission_id, owner_id=user.id).first()
+    if target_dev and (body.task_type is not None or body.device_id is not None or body.mission_id is not None):
+        requested_type = (
+            body.task_type
+            or (target_mission.task_type if target_mission else "monitor")
+        ).strip().lower()
+        active_modules = set(
+            target_dev.modules if isinstance(target_dev.modules, list) and target_dev.modules else ["monitor"]
+        )
+        if requested_type not in active_modules:
+            raise HTTPException(400, "Module not installed on this robot")
 
     if body.name is not None:
         name = body.name.strip()

@@ -280,7 +280,7 @@ def test_mission_waypoint_task_type_and_run_mission_command(env):
         json={"name": "Plot 1", "boundary": RECT_FIELD},
     ).json()["id"]
 
-    # Unavailable task_type rejected with 400 "Not available yet"
+    # Unavailable task_type rejected with 400 "Module not installed on this robot"
     for blocked in ("seed", "weed", "spray"):
         r = client.post(
             "/api/v1/missions",
@@ -293,7 +293,7 @@ def test_mission_waypoint_task_type_and_run_mission_command(env):
             },
         )
         assert r.status_code == 400
-        assert "Not available yet" in r.json()["detail"]
+        assert "Module not installed" in r.json()["detail"]
 
     # Waypoint outside boundary rejected
     r_out = client.post(
@@ -428,7 +428,7 @@ def test_scheduler_skips_no_double_fire_and_ack_completion(env):
     assert scheduler_service.run_due_schedules() == 1
     runs = client.get(f"/api/v1/schedules/{sched_id}/runs", headers=owner_h).json()
     assert runs[0]["status"] == "skipped"
-    assert "offline" in runs[0]["reason"].lower()
+    assert runs[0]["reason"] == "robot_offline"
 
     # 2. Low battery skip (<30%)
     _set_robot_state(SessionLocal, online=True, battery=22.0)
@@ -436,7 +436,7 @@ def test_scheduler_skips_no_double_fire_and_ack_completion(env):
     assert scheduler_service.run_due_schedules() == 1
     runs = client.get(f"/api/v1/schedules/{sched_id}/runs", headers=owner_h).json()
     assert runs[0]["status"] == "skipped"
-    assert "30%" in runs[0]["reason"]
+    assert runs[0]["reason"] == "low_battery"
 
     # 3. Busy task skip
     _set_robot_state(SessionLocal, online=True, battery=90.0, current_task="Weeding")
@@ -444,7 +444,7 @@ def test_scheduler_skips_no_double_fire_and_ack_completion(env):
     assert scheduler_service.run_due_schedules() == 1
     runs = client.get(f"/api/v1/schedules/{sched_id}/runs", headers=owner_h).json()
     assert runs[0]["status"] == "skipped"
-    assert "task" in runs[0]["reason"].lower()
+    assert runs[0]["reason"] == "already_running"
 
     # 4. Ready -> starts once, second immediate call does NOT double fire
     _set_robot_state(SessionLocal, online=True, battery=90.0, mode="idle", current_task=None)
@@ -514,7 +514,7 @@ def test_mqtt_position_throttling_pruning_and_operation_logs(env):
     assert pts[0]["lon"] == pytest.approx(38.7401)
     assert client.get("/api/v1/devices/rover-1/track", headers=other_h).status_code == 404
 
-    # Send operation log MQTT event
+    # Send operation log MQTT event (valid monitor schema)
     mqtt_service._on_message(
         None,
         None,
@@ -525,7 +525,7 @@ def test_mqtt_position_throttling_pruning_and_operation_logs(env):
                     "type": "monitor",
                     "lat": 9.0305,
                     "lon": 38.7405,
-                    "details": {"moisture": 42.1},
+                    "details": {"readings_count": 12},
                 }
             ).encode(),
         ),
@@ -535,7 +535,7 @@ def test_mqtt_position_throttling_pruning_and_operation_logs(env):
     assert ops.status_code == 200
     assert len(ops.json()) == 1
     assert ops.json()[0]["type"] == "monitor"
-    assert ops.json()[0]["details"] == {"moisture": 42.1}
+    assert ops.json()[0]["details"] == {"readings_count": 12}
 
     # Other user cannot query owner's device operations
     assert client.get("/api/v1/operations?device_id=rover-1", headers=other_h).status_code == 404

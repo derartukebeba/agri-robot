@@ -27,6 +27,10 @@ class Device(Base):
     lon = Column(Float, nullable=True)
     current_task = Column(String(100), nullable=True)
     status_updated_at = Column(DateTime, nullable=True)
+    modules = Column(JSON, default=lambda: ["monitor"])
+    manual_drive = Column(Boolean, default=False)
+    base_lat = Column(Float, nullable=True)
+    base_lon = Column(Float, nullable=True)
 
 class AlertRule(Base):
     __tablename__ = "alert_rules"
@@ -147,3 +151,33 @@ class OperationLog(Base):
     lon = Column(Float, nullable=True)
     ts = Column(DateTime, default=datetime.utcnow, index=True)
     details = Column(JSON, nullable=True)
+
+
+class ControlLease(Base):
+    __tablename__ = "control_leases"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(String(64), unique=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    lease_id = Column(String(36), unique=True, index=True)
+    expires_at = Column(DateTime, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class DeadLetterOperation(Base):
+    __tablename__ = "dead_letter_operations"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(String(64), index=True)
+    topic = Column(String(128))
+    payload = Column(String(4000))
+    error = Column(String(255))
+    received_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    device_id = Column(String(64), index=True)
+    action = Column(String(50), index=True)
+    details = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

@@ -227,6 +227,23 @@ def test_param_validation(test_env):
         == 400
     )
 
+    # set_mode manual requires an active lease; acquire lease first
+    assert (
+        client.post(
+            "/api/v1/commands/rover-1",
+            headers=headers,
+            json={"action": "set_mode", "params": {"mode": "manual"}},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/api/v1/devices/rover-1/control/acquire",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+
     # Valid mode
     ok_mode = client.post(
         "/api/v1/commands/rover-1",

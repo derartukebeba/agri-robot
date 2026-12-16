@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
     fcm_credentials_file: str = ""
+    max_drive_speed: float = 1.0
 
     class Config:
         env_file = ".env"
