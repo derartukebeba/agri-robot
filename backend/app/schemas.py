@@ -89,3 +89,112 @@ class NotificationSettingsIn(BaseModel):
 
 class NotificationSettingsOut(NotificationSettingsIn):
     class Config: from_attributes = True
+
+
+class FieldIn(BaseModel):
+    name: str
+    boundary: list[list[float]]
+
+
+class FieldUpdateIn(BaseModel):
+    name: Optional[str] = None
+    boundary: Optional[list[list[float]]] = None
+
+
+class FieldOut(BaseModel):
+    id: int
+    name: str
+    boundary: list[list[float]]
+    area_m2: float
+    created_at: datetime
+    class Config: from_attributes = True
+
+
+class MissionIn(BaseModel):
+    name: str
+    field_id: int
+    waypoints: list[list[float]]
+    task_type: str = "monitor"
+
+
+class MissionUpdateIn(BaseModel):
+    name: Optional[str] = None
+    field_id: Optional[int] = None
+    waypoints: Optional[list[list[float]]] = None
+    task_type: Optional[str] = None
+
+
+class MissionOut(BaseModel):
+    id: int
+    field_id: int
+    name: str
+    waypoints: list[list[float]]
+    task_type: str
+    created_at: datetime
+    class Config: from_attributes = True
+
+
+class ScheduleIn(BaseModel):
+    device_id: str
+    mission_id: int
+    name: str
+    repeat: str
+    start_time: str
+    weekdays: list[int] = []
+    start_date: Optional[str] = None
+    timezone: str = "Africa/Addis_Ababa"
+    enabled: bool = True
+
+
+class ScheduleUpdateIn(BaseModel):
+    enabled: Optional[bool] = None
+    start_time: Optional[str] = None
+    weekdays: Optional[list[int]] = None
+    repeat: Optional[str] = None
+    start_date: Optional[str] = None
+    name: Optional[str] = None
+    device_id: Optional[str] = None
+    mission_id: Optional[int] = None
+    timezone: Optional[str] = None
+
+
+class ScheduleOut(BaseModel):
+    id: int
+    device_id: str
+    mission_id: int
+    name: str
+    repeat: str
+    start_time: str
+    weekdays: list[int]
+    start_date: Optional[str] = None
+    timezone: str
+    enabled: bool
+    next_run_at: Optional[datetime] = None
+    last_run_status: Optional[str] = None
+    class Config: from_attributes = True
+
+
+class ScheduleRunOut(BaseModel):
+    id: int
+    started_at: datetime
+    status: str
+    reason: Optional[str] = None
+    class Config: from_attributes = True
+
+
+class PositionPointOut(BaseModel):
+    lat: float
+    lon: float
+    ts: datetime
+    class Config: from_attributes = True
+
+
+class OperationLogOut(BaseModel):
+    id: int
+    device_id: str
+    type: str
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    ts: datetime
+    details: Optional[Any] = None
+    class Config: from_attributes = True

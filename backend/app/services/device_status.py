@@ -34,6 +34,21 @@ def mark_timed_out_commands(
         )
         for cmd in stale_cmds:
             cmd.status = "timeout"
+            run = (
+                session.query(models.ScheduleRun)
+                .filter_by(cmd_id=cmd.cmd_id, status="started")
+                .first()
+            )
+            if run is not None:
+                run.status = "failed"
+                run.reason = "Command timeout"
+                sched = (
+                    session.query(models.Schedule)
+                    .filter_by(id=run.schedule_id)
+                    .first()
+                )
+                if sched is not None:
+                    sched.last_run_status = "failed"
         if stale_cmds:
             session.commit()
         return len(stale_cmds)

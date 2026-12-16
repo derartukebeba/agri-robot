@@ -6,11 +6,19 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..security import current_user
-from ..services import mqtt_service
+from ..services import geo, mqtt_service
 from ..services.device_status import is_device_online
 
 router = APIRouter(prefix="/commands", tags=["commands"])
-ALLOWED = {"start", "stop", "emergency_stop", "goto", "set_mode", "move"}
+ALLOWED = {
+    "start",
+    "stop",
+    "emergency_stop",
+    "goto",
+    "set_mode",
+    "move",
+    "run_mission",
+}
 ALLOWED_MODES = {"auto", "manual"}
 RATE_LIMIT_PER_MINUTE = 10
 
@@ -33,6 +41,24 @@ def _validate_params(action: str, params: dict) -> None:
         mode = params.get("mode")
         if mode not in ALLOWED_MODES:
             raise HTTPException(400, "set_mode requires mode in ['auto', 'manual']")
+    elif action == "run_mission":
+        mission_id = params.get("mission_id")
+        waypoints = params.get("waypoints")
+        if isinstance(mission_id, bool) or not isinstance(mission_id, int):
+            raise HTTPException(400, "run_mission requires integer mission_id")
+        if (
+            not isinstance(waypoints, list)
+            or len(waypoints) == 0
+            or len(waypoints) > geo.MAX_WAYPOINTS
+        ):
+            raise HTTPException(
+                400,
+                f"run_mission requires 1..{geo.MAX_WAYPOINTS} waypoints",
+            )
+        try:
+            geo.normalize_points(waypoints)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
 
 @router.post("/{device_id}", response_model=schemas.CommandOut)
 def send(device_id: str, body: schemas.CommandIn, db: Session = Depends(get_db), user=Depends(current_user)):

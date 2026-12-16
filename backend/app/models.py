@@ -79,3 +79,71 @@ class NotificationSettings(Base):
     quiet_start = Column(String(5), default="22:00")
     quiet_end = Column(String(5), default="06:00")
     timezone = Column(String(64), default="Africa/Addis_Ababa")
+
+
+class Field(Base):
+    __tablename__ = "fields"
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), index=True)
+    name = Column(String(100))
+    boundary = Column(JSON, default=list)
+    area_m2 = Column(Float, default=0.0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Mission(Base):
+    __tablename__ = "missions"
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), index=True)
+    field_id = Column(Integer, ForeignKey("fields.id"), index=True)
+    name = Column(String(100))
+    waypoints = Column(JSON, default=list)
+    task_type = Column(String(20), default="monitor")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Schedule(Base):
+    __tablename__ = "schedules"
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), index=True)
+    device_id = Column(String(64), index=True)
+    mission_id = Column(Integer, ForeignKey("missions.id"), index=True)
+    name = Column(String(100))
+    repeat = Column(String(20))  # once | daily | weekly
+    start_time = Column(String(5))  # HH:MM
+    weekdays = Column(JSON, default=list)  # [0..6] Monday=0
+    start_date = Column(String(10), nullable=True)  # YYYY-MM-DD
+    timezone = Column(String(64), default="Africa/Addis_Ababa")
+    enabled = Column(Boolean, default=True)
+    next_run_at = Column(DateTime, nullable=True, index=True)  # UTC naive
+    last_run_status = Column(String(20), nullable=True)
+
+
+class ScheduleRun(Base):
+    __tablename__ = "schedule_runs"
+    id = Column(Integer, primary_key=True)
+    schedule_id = Column(Integer, ForeignKey("schedules.id"), index=True)
+    cmd_id = Column(String(36), nullable=True, index=True)
+    started_at = Column(DateTime, default=datetime.utcnow)
+    status = Column(String(20))  # started | completed | skipped | failed
+    reason = Column(String(255), nullable=True)
+
+
+class PositionLog(Base):
+    __tablename__ = "position_logs"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(String(64), index=True)
+    lat = Column(Float)
+    lon = Column(Float)
+    ts = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class OperationLog(Base):
+    __tablename__ = "operation_logs"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(String(64), index=True)
+    type = Column(String(20), index=True)  # monitor | seed | weed | spray
+    lat = Column(Float, nullable=True)
+    lon = Column(Float, nullable=True)
+    ts = Column(DateTime, default=datetime.utcnow, index=True)
+    details = Column(JSON, nullable=True)

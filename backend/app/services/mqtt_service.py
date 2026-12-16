@@ -1,17 +1,26 @@
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 import paho.mqtt.client as mqtt
 from ..config import settings
 from ..database import SessionLocal
 from .. import models
-from . import alert_engine, influx_service, push_service
+from . import alert_engine, geo, influx_service, push_service, scheduler_service
 from .ws_manager import manager
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+ALLOWED_OPERATIONS = {"monitor", "seed", "weed", "spray"}
+
 
 def _on_connect(c, userdata, flags, rc, props=None):
-    c.subscribe([("agri/+/telemetry/#", 0), ("agri/+/status", 0), ("agri/+/cmd/ack", 0)])
+    c.subscribe(
+        [
+            ("agri/+/telemetry/#", 0),
+            ("agri/+/status", 0),
+            ("agri/+/cmd/ack", 0),
+            ("agri/+/operation", 0),
+        ]
+    )
 
 def _touch_device(device_id, online=True):
     db = SessionLocal()
@@ -45,7 +54,35 @@ def _update_device_status(device_id: str, data: dict):
             d.lon = float(data["lon"])
         if "current_task" in data:
             d.current_task = data["current_task"]
+
+        if (
+            d.lat is not None
+            and d.lon is not None
+            and geo.is_valid_coord(d.lat, d.lon)
+        ):
+            latest_pos = (
+                db.query(models.PositionLog)
+                .filter_by(device_id=device_id)
+                .order_by(models.PositionLog.ts.desc())
+                .first()
+            )
+            cutoff = now - timedelta(days=30)
+            db.query(models.PositionLog).filter(
+                models.PositionLog.device_id == device_id,
+                models.PositionLog.ts < cutoff,
+            ).delete(synchronize_session=False)
+            if latest_pos is None or (now - latest_pos.ts).total_seconds() >= 10:
+                db.add(
+                    models.PositionLog(
+                        device_id=device_id,
+                        lat=d.lat,
+                        lon=d.lon,
+                        ts=now,
+                    )
+                )
+
         db.commit()
+        scheduler_service.update_runs_from_device_status(db, device_id, d.mode)
 
         if d.mode == "error" and prev_mode != "error" and d.owner_id is not None:
             push_service.notify_user(
@@ -64,6 +101,58 @@ def _update_device_status(device_id: str, data: dict):
             )
     finally:
         db.close()
+
+def _parse_event_datetime(raw: object) -> datetime:
+    if isinstance(raw, (int, float)):
+        return datetime.utcfromtimestamp(raw)
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+            if dt.tzinfo is not None:
+                from datetime import timezone as dt_tz
+                dt = dt.astimezone(dt_tz.utc).replace(tzinfo=None)
+            return dt
+        except ValueError:
+            pass
+    return datetime.utcnow()
+
+
+def _record_operation(device_id: str, data: dict) -> None:
+    op_type = str(data.get("type", "")).strip().lower()
+    if op_type not in ALLOWED_OPERATIONS:
+        return
+    lat = data.get("lat")
+    lon = data.get("lon")
+    if lat is not None and lon is not None and geo.is_valid_coord(lat, lon):
+        lat_val: float | None = float(lat)
+        lon_val: float | None = float(lon)
+    else:
+        lat_val = None
+        lon_val = None
+    op_ts = _parse_event_datetime(data.get("ts"))
+
+    db = SessionLocal()
+    try:
+        dev = db.query(models.Device).filter_by(device_id=device_id).first()
+        if not dev:
+            return
+        db.add(
+            models.OperationLog(
+                device_id=device_id,
+                type=op_type,
+                lat=lat_val,
+                lon=lon_val,
+                ts=op_ts,
+                details=data.get("details"),
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
 
 def _extract_ts(data: dict) -> int:
     raw = data.get("ts")
@@ -108,7 +197,8 @@ def _on_message(c, userdata, msg):
                 cmd.status = cmd_status or cmd.status
                 db.commit()
                 cmd_status = cmd.status
-                if cmd_status == "done" and cmd.action in {"start", "goto"}:
+                scheduler_service.update_run_from_command_ack(db, cmd_id, cmd_status)
+                if cmd_status == "done" and cmd.action in {"start", "goto", "run_mission"}:
                     dev = db.query(models.Device).filter_by(device_id=device_id).first()
                     dev_name = dev.name if dev else device_id
                     push_service.notify_user(
@@ -138,6 +228,9 @@ def _on_message(c, userdata, msg):
                 "ts": ts,
             },
         )
+    elif kind == "operation":
+        _touch_device(device_id)
+        _record_operation(device_id, data)
 
 def publish_command(device_id, cmd_id, action, params, qos: int = 1):
     client.publish(
