@@ -47,7 +47,12 @@ class PushRouteValidator {
 
   static bool isAllowed(String? route) {
     if (route == null || route.isEmpty) return false;
-    if (route == '/alerts' || route == '/map' || route == '/schedules') {
+    if (route == '/alerts' ||
+        route == '/map' ||
+        route == '/schedules' ||
+        route == '/operations' ||
+        route == '/fields' ||
+        route == '/missions') {
       return true;
     }
     return _idRoutePattern.hasMatch(route);

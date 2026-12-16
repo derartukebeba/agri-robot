@@ -7,6 +7,7 @@ import '../features/dashboard/models/sensor_reading.dart';
 import '../features/dashboard/models/series_point.dart';
 import '../features/map/models/field_model.dart';
 import '../features/map/models/mission_model.dart';
+import '../features/robot/models/robot_capabilities.dart';
 import '../features/robot/models/robot_command.dart';
 import '../features/robot/models/robot_status.dart';
 import '../features/schedules/models/schedule_model.dart';
@@ -371,6 +372,12 @@ class RobotStatusNotifier extends StateNotifier<AsyncValue<RobotStatus>> {
       'lon': data['lon'] ?? prev?.lon,
       'heading': data['heading'] ?? prev?.heading,
       'current_task': data.containsKey('current_task') ? data['current_task'] : prev?.currentTask,
+      'manual_drive': data.containsKey('manual_drive') ? data['manual_drive'] : prev?.manualDrive,
+      'base_lat': data['base_lat'] ?? prev?.baseLat,
+      'base_lon': data['base_lon'] ?? prev?.baseLon,
+      'error_message': data.containsKey('error_message')
+          ? data['error_message']
+          : (data.containsKey('error') ? data['error'] : prev?.errorMessage),
     });
     state = AsyncValue.data(next);
     _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state = timestamp;
@@ -456,6 +463,15 @@ final robotTrackProvider = FutureProvider.autoDispose
 final scheduleRunsProvider =
     FutureProvider.autoDispose.family<List<ScheduleRunModel>, int>((ref, id) async {
   return ref.read(apiProvider).scheduleRuns(id);
+});
+
+final robotCapabilitiesProvider = FutureProvider.autoDispose
+    .family<RobotCapabilities, String>((ref, deviceId) async {
+  try {
+    return await ref.read(apiProvider).deviceCapabilities(deviceId);
+  } catch (_) {
+    return const RobotCapabilities();
+  }
 });
 
 /// Optional target coordinate to center the map on (e.g. "Show on map" from Operations).

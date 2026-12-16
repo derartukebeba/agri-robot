@@ -2,6 +2,7 @@ enum RobotMode {
   idle,
   auto,
   manual,
+  paused,
   returning,
   error,
   unknown;
@@ -14,6 +15,8 @@ enum RobotMode {
         return RobotMode.auto;
       case 'manual':
         return RobotMode.manual;
+      case 'paused':
+        return RobotMode.paused;
       case 'returning':
         return RobotMode.returning;
       case 'error':
@@ -31,6 +34,8 @@ enum RobotMode {
         return 'Auto';
       case RobotMode.manual:
         return 'Manual';
+      case RobotMode.paused:
+        return 'Paused';
       case RobotMode.returning:
         return 'Returning';
       case RobotMode.error:
@@ -52,6 +57,10 @@ class RobotStatus {
     this.lon,
     this.heading,
     this.currentTask,
+    this.manualDrive = false,
+    this.baseLat,
+    this.baseLon,
+    this.errorMessage,
   });
 
   final String deviceId;
@@ -63,13 +72,22 @@ class RobotStatus {
   final double? lon;
   final double? heading;
   final String? currentTask;
+  final bool manualDrive;
+  final double? baseLat;
+  final double? baseLon;
+  final String? errorMessage;
 
-  bool get isIdle => mode == RobotMode.idle && (currentTask == null || currentTask!.isEmpty);
+  bool get isIdle =>
+      mode == RobotMode.idle && (currentTask == null || currentTask!.isEmpty);
 
   bool get isRunning =>
       mode == RobotMode.auto ||
       mode == RobotMode.returning ||
-      (currentTask != null && currentTask!.isNotEmpty);
+      (mode != RobotMode.paused &&
+          mode != RobotMode.idle &&
+          mode != RobotMode.error &&
+          currentTask != null &&
+          currentTask!.isNotEmpty);
 
   bool isStale({DateTime? now}) {
     if (lastSeen == null) return true;
@@ -84,7 +102,7 @@ class RobotStatus {
   factory RobotStatus.fromJson(Map<String, dynamic> json) {
     final rawLastSeen = json['last_seen'] as String?;
     return RobotStatus(
-      deviceId: json['device_id'] as String,
+      deviceId: (json['device_id'] ?? '').toString(),
       online: json['online'] as bool? ?? false,
       lastSeen: rawLastSeen != null ? DateTime.tryParse(rawLastSeen) : null,
       mode: RobotMode.fromString(json['mode'] as String?),
@@ -93,6 +111,11 @@ class RobotStatus {
       lon: (json['lon'] as num?)?.toDouble(),
       heading: (json['heading'] as num?)?.toDouble(),
       currentTask: json['current_task'] as String?,
+      manualDrive: json['manual_drive'] as bool? ?? false,
+      baseLat: (json['base_lat'] as num?)?.toDouble(),
+      baseLon: (json['base_lon'] as num?)?.toDouble(),
+      errorMessage:
+          json['error_message']?.toString() ?? json['error']?.toString(),
     );
   }
 }

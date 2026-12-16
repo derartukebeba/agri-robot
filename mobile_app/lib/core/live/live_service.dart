@@ -167,9 +167,20 @@ class LiveService {
   }
 
   void sendSubscribe(List<String> deviceIds) {
+    sendJson({'type': 'subscribe', 'device_ids': deviceIds});
+  }
+
+  bool sendJson(Map<String, dynamic> payload) {
     final channel = _channel;
-    if (channel == null || _currentState != LiveConnectionState.connected) return;
-    channel.sink.add(jsonEncode({'type': 'subscribe', 'device_ids': deviceIds}));
+    if (channel == null || _currentState != LiveConnectionState.connected) {
+      return false;
+    }
+    try {
+      channel.sink.add(jsonEncode(payload));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> reconnectNow() async {

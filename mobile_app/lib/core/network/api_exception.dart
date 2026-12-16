@@ -1,10 +1,11 @@
 import 'package:dio/dio.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.holderName});
 
   final String message;
   final int? statusCode;
+  final String? holderName;
 
   factory ApiException.fromDio(DioException error) {
     switch (error.type) {
@@ -35,6 +36,13 @@ class ApiException implements Exception {
         }
         if (status == 409) {
           return ApiException(detail ?? 'Robot is offline.', statusCode: status);
+        }
+        if (status == 423) {
+          final holder = data is Map ? data['holder_name']?.toString() : null;
+          final msg = (holder != null && holder.isNotEmpty)
+              ? '$holder is controlling this robot'
+              : (detail ?? 'Another user is controlling this robot.');
+          return ApiException(msg, statusCode: status, holderName: holder);
         }
         if (status == 429) {
           return ApiException(detail ?? 'Too many commands. Please wait a moment.', statusCode: status);

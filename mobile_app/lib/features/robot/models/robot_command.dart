@@ -1,3 +1,30 @@
+enum CommandAction {
+  start('start', 'Start'),
+  stop('stop', 'Stop'),
+  pause('pause', 'Pause'),
+  resume('resume', 'Resume'),
+  returnToBase('return_to_base', 'Return to base'),
+  emergencyStop('emergency_stop', 'Emergency stop'),
+  goto('goto', 'Go to location'),
+  setMode('set_mode', 'Mode change'),
+  runMission('run_mission', 'Run mission'),
+  move('move', 'Move'),
+  unknown('unknown', 'Command');
+
+  const CommandAction(this.apiValue, this.label);
+
+  final String apiValue;
+  final String label;
+
+  static CommandAction fromString(String? value) {
+    final normalized = value?.toLowerCase();
+    for (final action in values) {
+      if (action.apiValue == normalized) return action;
+    }
+    return CommandAction.unknown;
+  }
+}
+
 enum CommandStatus {
   sent,
   accepted,
@@ -61,6 +88,8 @@ class RobotCommand {
   final String action;
   final CommandStatus status;
   final DateTime createdAt;
+
+  CommandAction get actionEnum => CommandAction.fromString(action);
 
   RobotCommand copyWith({CommandStatus? status}) {
     return RobotCommand(

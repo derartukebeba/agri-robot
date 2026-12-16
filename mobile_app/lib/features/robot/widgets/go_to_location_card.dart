@@ -16,6 +16,9 @@ class GoToLocationCard extends StatefulWidget {
     this.robotLat,
     this.robotLon,
     this.fields = const [],
+    this.onReturnToBase,
+    this.baseLat,
+    this.baseLon,
   });
 
   final bool enabled;
@@ -24,6 +27,9 @@ class GoToLocationCard extends StatefulWidget {
   final double? robotLat;
   final double? robotLon;
   final List<FieldModel> fields;
+  final VoidCallback? onReturnToBase;
+  final double? baseLat;
+  final double? baseLon;
 
   @override
   State<GoToLocationCard> createState() => _GoToLocationCardState();
@@ -137,6 +143,21 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
               loading: widget.loading,
               onPressed: widget.enabled ? _pickOnMap : null,
             ),
+            if (widget.onReturnToBase != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: widget.enabled ? widget.onReturnToBase : null,
+                  icon: const Icon(Icons.home_outlined),
+                  label: Text(
+                    widget.baseLat != null && widget.baseLon != null
+                        ? 'Return to base (${widget.baseLat!.toStringAsFixed(4)}, ${widget.baseLon!.toStringAsFixed(4)})'
+                        : 'Return to base',
+                  ),
+                ),
+              ),
+            ],
             if (_selectedTarget != null) ...[
               const SizedBox(height: 10),
               Text(

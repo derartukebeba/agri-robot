@@ -7,7 +7,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/addis_time_utils.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_state.dart';
+import '../robot/models/robot_status.dart';
 import 'models/schedule_model.dart';
+import 'run_reasons.dart';
+import 'schedules_controller.dart';
 
 class ScheduleDetailScreen extends ConsumerWidget {
   const ScheduleDetailScreen({
@@ -20,6 +23,15 @@ class ScheduleDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final runsAsync = ref.watch(scheduleRunsProvider(scheduleId));
+    final schedules =
+        ref.watch(schedulesControllerProvider).valueOrNull ?? const [];
+    final schedule =
+        schedules.where((s) => s.id == scheduleId).firstOrNull;
+    final robotStatus = schedule != null
+        ? ref.watch(robotStatusProvider(schedule.deviceId)).valueOrNull
+        : null;
+    final manualBlocked = robotStatus?.mode == RobotMode.manual ||
+        robotStatus?.mode == RobotMode.paused;
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -47,9 +59,14 @@ class ScheduleDetailScreen extends ConsumerWidget {
           data: (runs) {
             if (runs.isEmpty) {
               return ListView(
-                children: const [
-                  SizedBox(height: 64),
-                  EmptyState(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (manualBlocked) ...[
+                    _ManualControlWarningChip(cs: cs),
+                    const SizedBox(height: 16),
+                  ],
+                  const SizedBox(height: 48),
+                  const EmptyState(
                     icon: Icons.event_note_outlined,
                     title: 'No runs yet',
                     subtitle: 'Scheduled executions and skip reasons appear here.',
@@ -59,13 +76,17 @@ class ScheduleDetailScreen extends ConsumerWidget {
             }
             return ListView.separated(
               padding: const EdgeInsets.all(16),
-              itemCount: runs.length,
+              itemCount: runs.length + (manualBlocked ? 1 : 0),
               separatorBuilder: (_, __) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
-                final run = runs[index];
+                if (manualBlocked && index == 0) {
+                  return _ManualControlWarningChip(cs: cs);
+                }
+                final run = runs[manualBlocked ? index - 1 : index];
                 final localDt = AddisTimeUtils.toAddisWallClock(run.startedAt);
                 final tsStr = DateFormat('MMM d, yyyy HH:mm').format(localDt);
                 final color = _statusColor(run.status, cs);
+                final formattedReason = ScheduleRunReasons.format(run.reason);
 
                 return Card(
                   child: ListTile(
@@ -79,11 +100,11 @@ class ScheduleDetailScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(tsStr),
-                        if (run.reason != null && run.reason!.isNotEmpty)
+                        if (formattedReason.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
-                              run.reason!,
+                              formattedReason,
                               style: TextStyle(color: color),
                             ),
                           ),
@@ -135,5 +156,23 @@ class ScheduleDetailScreen extends ConsumerWidget {
       case ScheduleRunStatus.unknown:
         return Icons.help_outline;
     }
+  }
+}
+
+class _ManualControlWarningChip extends StatelessWidget {
+  const _ManualControlWarningChip({required this.cs});
+
+  final ColorScheme cs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      avatar: Icon(Icons.warning_amber_rounded, size: 16, color: cs.warning),
+      label: const Text(
+        'Next run will be skipped while manual control is active',
+      ),
+      backgroundColor: cs.warning.withValues(alpha: 0.14),
+      labelStyle: TextStyle(color: cs.onSurface, fontSize: 12),
+    );
   }
 }

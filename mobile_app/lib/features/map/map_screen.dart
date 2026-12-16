@@ -5,22 +5,43 @@ import 'package:flutter_map_tile_caching/flutter_map_tile_caching.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../core/constants/robot_constants.dart';
 import '../../../core/constants/thresholds.dart';
 import '../../../core/geo/geo_utils.dart';
+import '../../../core/live/live_event.dart';
 import '../../../core/live/live_service.dart';
 import '../../../core/map/offline_map_service.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/addis_time_utils.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/status_dot.dart';
 import '../dashboard/models/device.dart';
 import '../dashboard/models/sensor_reading.dart';
+import '../operations/models/operation_log_model.dart';
+import '../operations/operations_screen.dart';
 import '../robot/models/robot_status.dart';
 import 'models/field_model.dart';
 import 'models/mission_model.dart';
 import 'widgets/animated_robot_marker.dart';
+
+final _mapOperationsProvider = FutureProvider.autoDispose
+    .family<List<OperationLogModel>, int>((ref, days) async {
+  final nowUtc = DateTime.now().toUtc();
+  final from = days == 1
+      ? AddisTimeUtils.addisWallClockToUtc(
+          year: AddisTimeUtils.nowAddis(nowUtc).year,
+          month: AddisTimeUtils.nowAddis(nowUtc).month,
+          day: AddisTimeUtils.nowAddis(nowUtc).day,
+          hour: 0,
+          minute: 0,
+        )
+      : nowUtc.subtract(Duration(days: days));
+  return ref.read(apiProvider).operations(from: from, to: nowUtc, limit: 150);
+});
 
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -37,6 +58,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   bool _showRobots = true;
   bool _showTrack = true;
   bool _showWaypoints = false;
+  bool _showOperations = false;
+  OperationPeriod _opsPeriod = OperationPeriod.week;
 
   bool _centeredOnce = false;
   bool _tileErrorsSeen = false;
@@ -389,11 +412,176 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 setSheetState(() {});
               },
             ),
+            SwitchListTile(
+              title: const Text('Operations'),
+              value: _showOperations,
+              onChanged: (v) {
+                setState(() => _showOperations = v);
+                setSheetState(() {});
+              },
+            ),
             const SizedBox(height: 12),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _promptSaveBaseLocation(
+    LatLng latLng,
+    List<Device> robots,
+  ) async {
+    if (robots.isEmpty) return;
+    var selectedRobotId = robots.first.deviceId;
+    final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: const Text('Set robot base location?'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Save (${latLng.latitude.toStringAsFixed(5)}, '
+                    '${latLng.longitude.toStringAsFixed(5)}) as Return-to-Base home?',
+                  ),
+                  if (robots.length > 1) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedRobotId,
+                      decoration: const InputDecoration(labelText: 'Robot'),
+                      items: [
+                        for (final r in robots)
+                          DropdownMenuItem(value: r.deviceId, child: Text(r.name)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setDialogState(() => selectedRobotId = v);
+                      },
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Save base'),
+                ),
+              ],
+            ),
+          ),
+        ) ??
+        false;
+    if (!confirmed || !mounted) return;
+    try {
+      await ref.read(apiProvider).updateDevice(
+            selectedRobotId,
+            baseLat: latLng.latitude,
+            baseLon: latLng.longitude,
+          );
+      ref.invalidate(devicesProvider);
+      ref.invalidate(robotStatusProvider(selectedRobotId));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Robot base location saved.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ApiException.friendlyMessage(e))),
+      );
+    }
+  }
+
+  void _showOperationSheet(OperationLogModel op) {
+    final cs = Theme.of(context).colorScheme;
+    final localTs = AddisTimeUtils.toAddisWallClock(op.ts);
+    final timeStr = DateFormat('MMM d, yyyy HH:mm').format(localTs);
+    final badgeColor = _operationColor(cs, op.type);
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: badgeColor.withValues(alpha: 0.14),
+                  foregroundColor: badgeColor,
+                  child: Icon(_operationIcon(op.type)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${op.type.label} operation',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${op.deviceId} • $timeStr',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(op.formattedSummary()),
+            if (op.lat != null && op.lon != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                '${op.lat!.toStringAsFixed(5)}, ${op.lon!.toStringAsFixed(5)}',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  IconData _operationIcon(MissionTaskType type) {
+    switch (type) {
+      case MissionTaskType.monitor:
+        return Icons.sensors;
+      case MissionTaskType.seed:
+        return Icons.grass;
+      case MissionTaskType.weed:
+        return Icons.content_cut;
+      case MissionTaskType.spray:
+        return Icons.water_drop;
+    }
+  }
+
+  Color _operationColor(ColorScheme cs, MissionTaskType type) {
+    switch (type) {
+      case MissionTaskType.monitor:
+        return cs.primary;
+      case MissionTaskType.seed:
+        return cs.success;
+      case MissionTaskType.weed:
+        return cs.warning;
+      case MissionTaskType.spray:
+        return cs.error;
+    }
   }
 
   Color _soilMarkerColor(
@@ -417,11 +605,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<LiveEvent>>(liveEventsProvider, (_, next) {
+      if (_showOperations && next.valueOrNull is OperationEvent) {
+        ref.invalidate(_mapOperationsProvider(_opsPeriod.days));
+      }
+    });
+
     final cs = Theme.of(context).colorScheme;
     final fields = ref.watch(fieldsProvider).valueOrNull ?? const <FieldModel>[];
     final devices = ref.watch(devicesProvider).valueOrNull ?? const <Device>[];
     final missions =
         ref.watch(missionsProvider).valueOrNull ?? const <MissionModel>[];
+    final operations = _showOperations
+        ? (ref.watch(_mapOperationsProvider(_opsPeriod.days)).valueOrNull ??
+            const <OperationLogModel>[])
+        : const <OperationLogModel>[];
     final focusTarget = ref.watch(mapFocusTargetProvider);
     final liveConn = ref.watch(connectionStateProvider).valueOrNull ??
         ref.read(liveServiceProvider).currentState;
@@ -477,12 +675,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         children: [
           FlutterMap(
             mapController: _mapController,
-            options: const MapOptions(
-              initialCenter: LatLng(
+            options: MapOptions(
+              initialCenter: const LatLng(
                 RobotConstants.defaultCenterLat,
                 RobotConstants.defaultCenterLon,
               ),
               initialZoom: 15,
+              onLongPress: (_, latLng) =>
+                  _promptSaveBaseLocation(latLng, robots),
             ),
             children: [
               OfflineMapService.instance.buildOsmTileLayer(
@@ -584,6 +784,65 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                   ],
                 ),
+              if (_showOperations && operations.isNotEmpty)
+                MarkerLayer(
+                  markers: [
+                    for (final op in operations)
+                      if (op.lat != null && op.lon != null)
+                        Marker(
+                          point: LatLng(op.lat!, op.lon!),
+                          width: 30,
+                          height: 30,
+                          child: GestureDetector(
+                            onTap: () => _showOperationSheet(op),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: _operationColor(cs, op.type),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: cs.onPrimary,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Icon(
+                                _operationIcon(op.type),
+                                size: 15,
+                                color: cs.onPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+              MarkerLayer(
+                markers: [
+                  for (final robot in robots)
+                    if ((robotStatuses[robot.deviceId]?.baseLat ??
+                                robot.baseLat) !=
+                            null &&
+                        (robotStatuses[robot.deviceId]?.baseLon ??
+                                robot.baseLon) !=
+                            null)
+                      Marker(
+                        point: LatLng(
+                          robotStatuses[robot.deviceId]?.baseLat ??
+                              robot.baseLat!,
+                          robotStatuses[robot.deviceId]?.baseLon ??
+                              robot.baseLon!,
+                        ),
+                        width: 32,
+                        height: 32,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: cs.surface,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: cs.primary, width: 2),
+                          ),
+                          child: Icon(Icons.home, color: cs.primary, size: 18),
+                        ),
+                      ),
+                ],
+              ),
               if (_showRobots)
                 for (final robot in robots)
                   if ((robotStatuses[robot.deviceId]?.lat ?? robot.lat) != null &&
@@ -609,14 +868,45 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ],
           ),
-          if (isOfflineMap)
+          if (isOfflineMap || _showOperations)
             Positioned(
               top: 12,
               left: 12,
-              child: Chip(
-                avatar: Icon(Icons.cloud_off, size: 16, color: cs.warning),
-                label: const Text('Offline map'),
-                backgroundColor: cs.surface,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (isOfflineMap)
+                    Chip(
+                      avatar: Icon(Icons.cloud_off, size: 16, color: cs.warning),
+                      label: const Text('Offline map'),
+                      backgroundColor: cs.surface,
+                    ),
+                  if (_showOperations)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<OperationPeriod>(
+                            value: _opsPeriod,
+                            isDense: true,
+                            items: [
+                              for (final p in OperationPeriod.values)
+                                DropdownMenuItem(
+                                  value: p,
+                                  child: Text('Ops: ${p.label}'),
+                                ),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) setState(() => _opsPeriod = val);
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           Positioned(

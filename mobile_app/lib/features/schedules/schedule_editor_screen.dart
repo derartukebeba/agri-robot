@@ -10,6 +10,7 @@ import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../dashboard/models/device.dart';
 import '../map/models/mission_model.dart';
+import '../robot/models/robot_capabilities.dart';
 import 'models/schedule_model.dart';
 import 'schedules_controller.dart';
 import 'utils/schedule_validator.dart';
@@ -34,6 +35,7 @@ class _ScheduleEditorScreenState extends ConsumerState<ScheduleEditorScreen> {
 
   String? _selectedDeviceId;
   int? _selectedMissionId;
+  MissionTaskType _selectedTaskType = MissionTaskType.monitor;
   ScheduleRepeat _repeat = ScheduleRepeat.daily;
   TimeOfDay _timeOfDay = const TimeOfDay(hour: 6, minute: 30);
   List<int> _weekdays = [0, 3]; // Mon, Thu default for weekly
@@ -246,6 +248,16 @@ class _ScheduleEditorScreenState extends ConsumerState<ScheduleEditorScreen> {
       _selectedMissionId = missions.first.id;
     }
 
+    final capabilities = _selectedDeviceId != null
+        ? (ref
+                .watch(robotCapabilitiesProvider(_selectedDeviceId!))
+                .valueOrNull ??
+            const RobotCapabilities())
+        : const RobotCapabilities();
+    if (!capabilities.isActive(_selectedTaskType.apiValue)) {
+      _selectedTaskType = MissionTaskType.monitor;
+    }
+
     final selectedRobotName = robots
         .where((r) => r.deviceId == _selectedDeviceId)
         .map((r) => r.name)
@@ -302,8 +314,44 @@ class _ScheduleEditorScreenState extends ConsumerState<ScheduleEditorScreen> {
                 for (final r in robots)
                   DropdownMenuItem(value: r.deviceId, child: Text(r.name)),
               ],
-              onChanged: (v) => setState(() => _selectedDeviceId = v),
+              onChanged: (v) {
+                setState(() {
+                  _selectedDeviceId = v;
+                  _selectedTaskType = MissionTaskType.monitor;
+                });
+                if (v != null) {
+                  ref.invalidate(robotCapabilitiesProvider(v));
+                }
+              },
               validator: (v) => v == null ? 'Select a robot' : null,
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<MissionTaskType>(
+              initialValue: _selectedTaskType,
+              decoration: const InputDecoration(
+                labelText: 'Task type (robot capabilities)',
+                prefixIcon: Icon(Icons.extension_outlined),
+              ),
+              items: [
+                for (final t in MissionTaskType.values)
+                  DropdownMenuItem<MissionTaskType>(
+                    value: t,
+                    enabled: capabilities.isActive(t.apiValue),
+                    child: Text(
+                      capabilities.isActive(t.apiValue)
+                          ? t.label
+                          : '${t.label} (Module not installed on this robot)',
+                      style: capabilities.isActive(t.apiValue)
+                          ? null
+                          : TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+              onChanged: (v) {
+                if (v != null && capabilities.isActive(v.apiValue)) {
+                  setState(() => _selectedTaskType = v);
+                }
+              },
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<int>(

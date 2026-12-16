@@ -9,6 +9,7 @@ import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/error_state.dart';
 import '../dashboard/models/device.dart';
 import '../map/models/mission_model.dart';
+import '../robot/models/robot_status.dart';
 import 'models/schedule_model.dart';
 import 'schedules_controller.dart';
 
@@ -72,6 +73,10 @@ class SchedulesScreen extends ConsumerWidget {
                     missionNames[s.missionId] ?? 'Mission #${s.missionId}';
                 final nextRun =
                     AddisTimeUtils.formatRelativeAddis(s.nextRunAtUtc);
+                final robotStatus =
+                    ref.watch(robotStatusProvider(s.deviceId)).valueOrNull;
+                final manualBlocked = robotStatus?.mode == RobotMode.manual ||
+                    robotStatus?.mode == RobotMode.paused;
 
                 return Dismissible(
                   key: ValueKey('schedule-${s.id}'),
@@ -186,6 +191,25 @@ class SchedulesScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(s.repeatSummary()),
+                            if (manualBlocked) ...[
+                              const SizedBox(height: 8),
+                              Chip(
+                                avatar: Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 16,
+                                  color: cs.warning,
+                                ),
+                                label: const Text(
+                                  'Next run will be skipped while manual control is active',
+                                ),
+                                backgroundColor:
+                                    cs.warning.withValues(alpha: 0.14),
+                                labelStyle: TextStyle(
+                                  color: cs.onSurface,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 8),
                             Row(
                               children: [

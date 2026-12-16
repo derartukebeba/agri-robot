@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../../features/alerts/models/alert_item.dart';
+import '../../features/operations/models/operation_log_model.dart';
 import '../../features/robot/models/robot_command.dart';
 
 sealed class LiveEvent {
@@ -56,6 +57,20 @@ sealed class LiveEvent {
             cmdId: cmdId,
             deviceId: deviceId,
             status: CommandStatus.fromString(status),
+          );
+        case 'drive_ack':
+          final seq = map['seq'];
+          if (seq is! num) return null;
+          return DriveAckEvent(seq: seq.toInt());
+        case 'drive_rejected':
+          final reason = map['reason'];
+          if (reason is! String) return null;
+          return DriveRejectedEvent(reason: reason);
+        case 'operation':
+          final data = map['data'];
+          if (data is! Map) return null;
+          return OperationEvent(
+            operation: OperationLogModel.fromJson(Map<String, dynamic>.from(data)),
           );
         default:
           return null;
@@ -133,4 +148,22 @@ class CommandUpdateEvent extends LiveEvent {
   final String cmdId;
   final String deviceId;
   final CommandStatus status;
+}
+
+class DriveAckEvent extends LiveEvent {
+  const DriveAckEvent({required this.seq});
+
+  final int seq;
+}
+
+class DriveRejectedEvent extends LiveEvent {
+  const DriveRejectedEvent({required this.reason});
+
+  final String reason;
+}
+
+class OperationEvent extends LiveEvent {
+  const OperationEvent({required this.operation});
+
+  final OperationLogModel operation;
 }

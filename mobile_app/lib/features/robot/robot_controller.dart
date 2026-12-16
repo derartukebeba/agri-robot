@@ -70,6 +70,15 @@ class RobotController extends AutoDisposeFamilyNotifier<RobotControlState, Strin
 
   Future<CommandOutcome?> stop() => _executeCommand('stop');
 
+  Future<CommandOutcome?> pause() => _executeCommand('pause');
+
+  Future<CommandOutcome?> resume() => _executeCommand('resume');
+
+  Future<CommandOutcome?> returnToBase() => _executeCommand('return_to_base');
+
+  Future<CommandOutcome?> clearError() =>
+      _executeCommand('set_mode', params: {'mode': 'idle'});
+
   Future<CommandOutcome?> emergencyStop() =>
       _executeCommand('emergency_stop', isEmergency: true);
 
@@ -90,20 +99,6 @@ class RobotController extends AutoDisposeFamilyNotifier<RobotControlState, Strin
           'waypoints': waypoints.map((w) => w.toList()).toList(),
         },
       );
-
-  /// Used only when kEnableManualDrive is turned on for hardware hold-to-move.
-  Future<void> sendManualMove(String direction, {double speed = 0.5}) async {
-    await ref.read(apiProvider).sendCommand(
-      arg,
-      'move',
-      {'direction': direction, 'speed': speed},
-    );
-  }
-
-  /// Used on release of hold-to-move buttons when kEnableManualDrive is true.
-  Future<void> sendManualStop() async {
-    await ref.read(apiProvider).sendCommand(arg, 'stop');
-  }
 
   Future<CommandOutcome?> _executeCommand(
     String action, {
@@ -131,6 +126,9 @@ class RobotController extends AutoDisposeFamilyNotifier<RobotControlState, Strin
       if (sent.status == CommandStatus.accepted ||
           sent.status == CommandStatus.done ||
           sent.status == CommandStatus.failed) {
+        if (!_disposed) {
+          ref.invalidate(robotStatusProvider(arg));
+        }
         return CommandOutcome(
           cmdId: sent.cmdId,
           action: action,
@@ -250,6 +248,14 @@ class RobotController extends AutoDisposeFamilyNotifier<RobotControlState, Strin
         return 'Start';
       case 'stop':
         return 'Stop';
+      case 'pause':
+        return 'Pause';
+      case 'resume':
+        return 'Resume';
+      case 'return_to_base':
+        return 'Return to base';
+      case 'run_mission':
+        return 'Run mission';
       case 'emergency_stop':
         return 'Emergency stop';
       case 'set_mode':

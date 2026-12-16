@@ -18,6 +18,8 @@ class ModeChip extends StatelessWidget {
         return (colors.primary, colors.onPrimary);
       case RobotMode.manual:
         return (colors.warning.withValues(alpha: 0.2), colors.onSurface);
+      case RobotMode.paused:
+        return (colors.secondary.withValues(alpha: 0.75), colors.onSecondary);
       case RobotMode.returning:
         return (colors.success.withValues(alpha: 0.18), colors.success);
       case RobotMode.error:
