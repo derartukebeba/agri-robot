@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local databases and environment secrets
+backend/dev.db
+*.db
+.env
+.env.*
+!infra/.env.example
+
+# Flutter
+.dart_tool/
+.build/
+build/
+/flutter_*.log
+
+# IDE
+.vscode/
