@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/status_dot.dart';
 import '../models/robot_status.dart';
@@ -19,11 +20,14 @@ class RobotStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final coordsText = (status.lat != null && status.lon != null)
         ? '${status.lat!.toStringAsFixed(4)}, ${status.lon!.toStringAsFixed(4)}'
         : '--';
+    final taskText =
+        status.currentTask?.isNotEmpty == true ? status.currentTask! : l10n.commonNone;
 
     return Card(
       child: Padding(
@@ -43,7 +47,7 @@ class RobotStatusCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '${effectiveOnline ? 'Online' : 'Offline'}  •  ${Formatters.lastSeen(status.lastSeen)}',
+              '${effectiveOnline ? l10n.commonOnline : l10n.commonOffline}  •  ${Formatters.lastSeenLocalized(status.lastSeen, l10n)}',
               style: textTheme.bodyMedium?.copyWith(
                 fontSize: 12,
                 color: colors.onSurface.withValues(alpha: 0.7),
@@ -58,7 +62,7 @@ class RobotStatusCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Task: ${status.currentTask?.isNotEmpty == true ? status.currentTask! : 'None'}',
+                    l10n.robotTaskLabel(taskText),
                     style: textTheme.bodyMedium,
                   ),
                 ),
@@ -70,7 +74,10 @@ class RobotStatusCard extends StatelessWidget {
                 Icon(Icons.location_on_outlined, size: 18, color: colors.primary),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Coordinates: $coordsText', style: textTheme.bodyMedium),
+                  child: Text(
+                    l10n.robotCoordinatesLabel(coordsText),
+                    style: textTheme.bodyMedium,
+                  ),
                 ),
               ],
             ),

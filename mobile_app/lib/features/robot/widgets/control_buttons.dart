@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 
 class ControlButtons extends StatelessWidget {
   const ControlButtons({
@@ -20,6 +21,7 @@ class ControlButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final busy = activeAction != null;
     final startLoading = activeAction == 'start';
@@ -40,7 +42,7 @@ class ControlButtons extends StatelessWidget {
                     ),
                   )
                 : const Icon(Icons.play_arrow),
-            label: const Text('Start'),
+            label: Text(l10n.robotStartShort),
           ),
         ),
         const SizedBox(width: 12),
@@ -57,7 +59,7 @@ class ControlButtons extends StatelessWidget {
                     ),
                   )
                 : const Icon(Icons.stop),
-            label: const Text('Stop'),
+            label: Text(l10n.robotStopShort),
           ),
         ),
       ],

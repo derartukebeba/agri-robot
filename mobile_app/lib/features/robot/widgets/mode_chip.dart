@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/robot_status.dart';
 
@@ -29,6 +30,7 @@ class ModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final (bg, fg) = _colors(colors);
@@ -40,7 +42,7 @@ class ModeChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
-        mode.label,
+        l10n.robotModeLabel(mode),
         style: textTheme.bodyMedium?.copyWith(
           color: fg,
           fontSize: 12,

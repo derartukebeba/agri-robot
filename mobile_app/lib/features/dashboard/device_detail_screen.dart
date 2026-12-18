@@ -2,8 +2,10 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/thresholds.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
+import '../../core/storage/offline_cache_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
@@ -14,6 +16,7 @@ import '../alerts/models/alert_rule.dart';
 import 'helpers/series_stats.dart';
 import 'models/device.dart';
 import 'models/series_point.dart';
+import 'widgets/offline_status_banner.dart';
 
 class DeviceDetailScreen extends ConsumerStatefulWidget {
   const DeviceDetailScreen({super.key, required this.deviceId});
@@ -28,15 +31,6 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
   String _metric = 'moisture';
   String _range = '24h';
 
-  static const _metrics = [
-    ('moisture', 'Moisture'),
-    ('ph', 'pH'),
-    ('temp', 'Temp'),
-    ('humidity', 'Humidity'),
-    ('npk', 'NPK'),
-    ('battery', 'Battery'),
-  ];
-
   static const _ranges = ['1h', '24h', '7d', '30d'];
 
   Device? _findDevice(List<Device>? devices) {
@@ -49,11 +43,27 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final devices = ref.watch(devicesProvider).valueOrNull;
     final device = _findDevice(devices);
-    final rules = ref.watch(alertRulesControllerProvider).valueOrNull ?? const <AlertRule>[];
+    final rules =
+        ref.watch(alertRulesControllerProvider).valueOrNull ?? const <AlertRule>[];
+    final isOffline = ref.watch(isOfflineProvider);
+    final freshness = ref.watch(deviceFreshnessProvider(widget.deviceId));
+    final lastUpdated = ref.watch(deviceLastUpdatedProvider(widget.deviceId));
+    final isCached = isOffline || freshness == DataFreshness.cached;
+    final effectiveOnline = !isCached && (device?.online ?? false);
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+
+    final metrics = [
+      ('moisture', l10n.sensorMoistureShort),
+      ('ph', l10n.sensorPhShort),
+      ('temp', l10n.sensorTemperature),
+      ('humidity', l10n.sensorHumidity),
+      ('npk', l10n.sensorNpkShort),
+      ('battery', l10n.sensorBattery),
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -62,26 +72,45 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (isCached) ...[
+            OfflineStatusBanner(
+              lastUpdated: lastUpdated ?? device?.lastSeen,
+              onRetry: () => ref.read(latestProvider(widget.deviceId).notifier).refresh(),
+            ),
+            const SizedBox(height: 12),
+          ],
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  StatusDot(online: device?.online ?? false, size: 12),
+                  StatusDot(online: effectiveOnline, size: 12),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          device?.online == true ? 'Online' : 'Offline',
-                          style: textTheme.titleMedium,
+                        Row(
+                          children: [
+                            Text(
+                              effectiveOnline ? l10n.commonOnline : l10n.commonOffline,
+                              style: textTheme.titleMedium,
+                            ),
+                            const SizedBox(width: 8),
+                            if (freshness != DataFreshness.none || isCached)
+                              CachedDataBadge(isCached: isCached),
+                          ],
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           [
-                            if (device?.fieldName != null && device!.fieldName!.isNotEmpty)
+                            if (device?.fieldName != null &&
+                                device!.fieldName!.isNotEmpty)
                               device.fieldName!,
-                            Formatters.lastSeen(device?.lastSeen),
+                            Formatters.lastSeenLocalized(
+                              lastUpdated ?? device?.lastSeen,
+                              l10n,
+                            ),
                           ].join('  •  '),
                           style: textTheme.bodyMedium?.copyWith(
                             fontSize: 12,
@@ -100,7 +129,7 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final item in _metrics) ...[
+                for (final item in metrics) ...[
                   ChoiceChip(
                     label: Text(item.$2),
                     selected: _metric == item.$1,
@@ -119,7 +148,8 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
                 for (final r in _ranges) ButtonSegment(value: r, label: Text(r)),
               ],
               selected: {_range},
-              onSelectionChanged: (selection) => setState(() => _range = selection.first),
+              onSelectionChanged: (selection) =>
+                  setState(() => _range = selection.first),
             ),
           ),
           const SizedBox(height: 16),
@@ -131,7 +161,10 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
               metric: _metric,
               range: _range,
               rules: rules
-                  .where((r) => r.enabled && r.deviceId == widget.deviceId && r.metric == _metric)
+                  .where((r) =>
+                      r.enabled &&
+                      r.deviceId == widget.deviceId &&
+                      r.metric == _metric)
                   .toList(),
             ),
         ],
@@ -155,6 +188,7 @@ class _SingleMetricChartSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final seriesAsync = ref.watch(seriesProvider((deviceId, metric, range)));
     final meta = SensorThresholds.metaFor(metric);
     final colors = Theme.of(context).colorScheme;
@@ -166,16 +200,16 @@ class _SingleMetricChartSection extends ConsumerWidget {
         child: Center(child: CircularProgressIndicator()),
       ),
       error: (e, _) => ErrorState(
-        message: e is ApiException ? e.message : 'Unable to load chart data.',
+        message: e is ApiException ? e.message : l10n.detailLoadChartError,
         onRetry: () => ref.invalidate(seriesProvider((deviceId, metric, range))),
       ),
       data: (points) {
         if (points.isEmpty) {
-          return const SizedBox(
+          return SizedBox(
             height: 240,
             child: EmptyState(
               icon: Icons.show_chart,
-              title: 'No data for this period',
+              title: l10n.detailNoData,
             ),
           );
         }
@@ -206,8 +240,10 @@ class _SingleMetricChartSection extends ConsumerWidget {
                       ),
                       borderData: FlBorderData(show: false),
                       titlesData: FlTitlesData(
-                        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                        topTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false)),
+                        rightTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false)),
                         leftTitles: AxisTitles(
                           sideTitles: SideTitles(
                             showTitles: true,
@@ -224,15 +260,18 @@ class _SingleMetricChartSection extends ConsumerWidget {
                             reservedSize: 28,
                             interval: xSpan > 0 ? xSpan / 3 : 1,
                             getTitlesWidget: (value, metaTitle) {
-                              if (value == metaTitle.min || value == metaTitle.max) {
+                              if (value == metaTitle.min ||
+                                  value == metaTitle.max) {
                                 return const SizedBox.shrink();
                               }
-                              final dt = DateTime.fromMillisecondsSinceEpoch(value.toInt());
+                              final dt = DateTime.fromMillisecondsSinceEpoch(
+                                  value.toInt());
                               return Padding(
                                 padding: const EdgeInsets.only(top: 8),
                                 child: Text(
                                   Formatters.chartAxisTime(dt, range),
-                                  style: textTheme.bodyMedium?.copyWith(fontSize: 10),
+                                  style:
+                                      textTheme.bodyMedium?.copyWith(fontSize: 10),
                                 ),
                               );
                             },
@@ -265,7 +304,8 @@ class _SingleMetricChartSection extends ConsumerWidget {
                         touchTooltipData: LineTouchTooltipData(
                           getTooltipColor: (_) => colors.primary,
                           getTooltipItems: (spots) => spots.map((spot) {
-                            final dt = DateTime.fromMillisecondsSinceEpoch(spot.x.toInt());
+                            final dt = DateTime.fromMillisecondsSinceEpoch(
+                                spot.x.toInt());
                             return LineTooltipItem(
                               '${Formatters.number(spot.y)}$unitSuffix\n${Formatters.chartTooltipTime(dt)}',
                               TextStyle(color: colors.onPrimary, fontSize: 12),
@@ -293,7 +333,8 @@ class _SingleMetricChartSection extends ConsumerWidget {
                           ),
                           spots: [
                             for (final p in points)
-                              FlSpot(p.time.millisecondsSinceEpoch.toDouble(), p.value),
+                              FlSpot(
+                                  p.time.millisecondsSinceEpoch.toDouble(), p.value),
                           ],
                         ),
                       ],
@@ -304,7 +345,7 @@ class _SingleMetricChartSection extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             _StatsRow(
-              label: meta.label,
+              label: l10n.metricLabel(metric),
               stats: stats,
               unit: meta.unit,
             ),
@@ -326,6 +367,7 @@ class _NpkChartSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final npkAsync = ref.watch(npkSeriesProvider((deviceId, range)));
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -336,7 +378,7 @@ class _NpkChartSection extends ConsumerWidget {
         child: Center(child: CircularProgressIndicator()),
       ),
       error: (e, _) => ErrorState(
-        message: e is ApiException ? e.message : 'Unable to load NPK chart data.',
+        message: e is ApiException ? e.message : l10n.detailLoadNpkError,
         onRetry: () => ref.invalidate(npkSeriesProvider((deviceId, range))),
       ),
       data: (map) {
@@ -346,11 +388,11 @@ class _NpkChartSection extends ConsumerWidget {
         final allPoints = [...nPoints, ...pPoints, ...kPoints];
 
         if (allPoints.isEmpty) {
-          return const SizedBox(
+          return SizedBox(
             height: 240,
             child: EmptyState(
               icon: Icons.show_chart,
-              title: 'No data for this period',
+              title: l10n.detailNoData,
             ),
           );
         }
@@ -402,15 +444,18 @@ class _NpkChartSection extends ConsumerWidget {
                           ),
                           borderData: FlBorderData(show: false),
                           titlesData: FlTitlesData(
-                            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                            topTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false)),
+                            rightTitles: const AxisTitles(
+                                sideTitles: SideTitles(showTitles: false)),
                             leftTitles: AxisTitles(
                               sideTitles: SideTitles(
                                 showTitles: true,
                                 reservedSize: 42,
                                 getTitlesWidget: (value, _) => Text(
                                   Formatters.number(value),
-                                  style: textTheme.bodyMedium?.copyWith(fontSize: 10),
+                                  style:
+                                      textTheme.bodyMedium?.copyWith(fontSize: 10),
                                 ),
                               ),
                             ),
@@ -420,15 +465,18 @@ class _NpkChartSection extends ConsumerWidget {
                                 reservedSize: 28,
                                 interval: xSpan > 0 ? xSpan / 3 : 1,
                                 getTitlesWidget: (value, metaTitle) {
-                                  if (value == metaTitle.min || value == metaTitle.max) {
+                                  if (value == metaTitle.min ||
+                                      value == metaTitle.max) {
                                     return const SizedBox.shrink();
                                   }
-                                  final dt = DateTime.fromMillisecondsSinceEpoch(value.toInt());
+                                  final dt = DateTime.fromMillisecondsSinceEpoch(
+                                      value.toInt());
                                   return Padding(
                                     padding: const EdgeInsets.only(top: 8),
                                     child: Text(
                                       Formatters.chartAxisTime(dt, range),
-                                      style: textTheme.bodyMedium?.copyWith(fontSize: 10),
+                                      style: textTheme.bodyMedium
+                                          ?.copyWith(fontSize: 10),
                                     ),
                                   );
                                 },
@@ -439,7 +487,8 @@ class _NpkChartSection extends ConsumerWidget {
                             touchTooltipData: LineTouchTooltipData(
                               getTooltipColor: (_) => colors.primary,
                               getTooltipItems: (spots) => spots.map((spot) {
-                                final dt = DateTime.fromMillisecondsSinceEpoch(spot.x.toInt());
+                                final dt = DateTime.fromMillisecondsSinceEpoch(
+                                    spot.x.toInt());
                                 final label = switch (spot.barIndex) {
                                   0 => 'N',
                                   1 => 'P',
@@ -466,15 +515,16 @@ class _NpkChartSection extends ConsumerWidget {
             ),
             if (nStats != null) ...[
               const SizedBox(height: 12),
-              _StatsRow(label: 'Nitrogen (N)', stats: nStats, unit: 'mg/kg'),
+              _StatsRow(label: l10n.sensorNitrogen, stats: nStats, unit: 'mg/kg'),
             ],
             if (pStats != null) ...[
               const SizedBox(height: 12),
-              _StatsRow(label: 'Phosphorus (P)', stats: pStats, unit: 'mg/kg'),
+              _StatsRow(
+                  label: l10n.sensorPhosphorus, stats: pStats, unit: 'mg/kg'),
             ],
             if (kStats != null) ...[
               const SizedBox(height: 12),
-              _StatsRow(label: 'Potassium (K)', stats: kStats, unit: 'mg/kg'),
+              _StatsRow(label: l10n.sensorPotassium, stats: kStats, unit: 'mg/kg'),
             ],
           ],
         );
@@ -490,7 +540,8 @@ class _NpkChartSection extends ConsumerWidget {
       barWidth: 2.2,
       dotData: FlDotData(show: points.length <= 1),
       spots: [
-        for (final p in points) FlSpot(p.time.millisecondsSinceEpoch.toDouble(), p.value),
+        for (final p in points)
+          FlSpot(p.time.millisecondsSinceEpoch.toDouble(), p.value),
       ],
     );
   }
@@ -528,6 +579,7 @@ class _StatsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final unitSuffix = unit.isEmpty ? '' : ' $unit';
     return Card(
       child: Padding(
@@ -539,9 +591,24 @@ class _StatsRow extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(child: _StatCell(title: 'Min', value: '${Formatters.number(stats.min)}$unitSuffix')),
-                Expanded(child: _StatCell(title: 'Avg', value: '${Formatters.number(stats.avg)}$unitSuffix')),
-                Expanded(child: _StatCell(title: 'Max', value: '${Formatters.number(stats.max)}$unitSuffix')),
+                Expanded(
+                  child: _StatCell(
+                    title: l10n.detailStatMin,
+                    value: '${Formatters.number(stats.min)}$unitSuffix',
+                  ),
+                ),
+                Expanded(
+                  child: _StatCell(
+                    title: l10n.detailStatAvg,
+                    value: '${Formatters.number(stats.avg)}$unitSuffix',
+                  ),
+                ),
+                Expanded(
+                  child: _StatCell(
+                    title: l10n.detailStatMax,
+                    value: '${Formatters.number(stats.max)}$unitSuffix',
+                  ),
+                ),
               ],
             ),
           ],

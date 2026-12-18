@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/thresholds.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
 import '../../core/utils/formatters.dart';
@@ -76,28 +77,39 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
     });
   }
 
-  String _previewSentence(List<Device> devices) {
+  String _previewSentence(BuildContext context, List<Device> devices) {
+    final l10n = context.l10n;
     final meta = SensorThresholds.metaFor(_metric);
     final deviceName = devices
             .where((d) => d.deviceId == _deviceId)
             .map((d) => d.name)
             .firstOrNull ??
-        (_deviceId ?? 'device');
+        (_deviceId ?? l10n.alertsDeviceLabel);
     final thresholdText = _thresholdController.text.trim();
     final valueDisplay = thresholdText.isEmpty ? '?' : thresholdText;
     final unitSuffix = meta.unit.isEmpty ? '' : ' ${meta.unit}';
-    final direction = _operator == '<' ? 'below' : 'above';
-    return 'Alert me when ${meta.label.toLowerCase()} goes $direction $valueDisplay$unitSuffix on $deviceName.';
+    final direction =
+        _operator == '<' ? l10n.alertsDirectionBelow : l10n.alertsDirectionAbove;
+    return l10n.alertsRulePreview(
+      l10n.metricLabel(_metric),
+      direction,
+      '$valueDisplay$unitSuffix',
+      deviceName,
+    );
   }
 
-  String? _validateThreshold(String? value) {
+  String? _validateThreshold(BuildContext context, String? value) {
+    final l10n = context.l10n;
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Enter a threshold';
+    if (text.isEmpty) return l10n.alertsEnterThreshold;
     final number = double.tryParse(text);
-    if (number == null) return 'Enter a valid number';
+    if (number == null) return l10n.alertsValidNumber;
     final meta = SensorThresholds.metaFor(_metric);
     if (number < meta.minValid || number > meta.maxValid) {
-      return 'Must be between ${Formatters.number(meta.minValid)} and ${Formatters.number(meta.maxValid)}';
+      return l10n.alertsRangeError(
+        Formatters.number(meta.minValid),
+        Formatters.number(meta.maxValid),
+      );
     }
     return null;
   }
@@ -105,6 +117,7 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
   Future<void> _save(List<AlertRule> existingRules) async {
     if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
     if (_deviceId == null) return;
+    final l10n = context.l10n;
 
     final threshold = double.parse(_thresholdController.text.trim());
     final duplicate = existingRules.any(
@@ -121,7 +134,7 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: const Text('A rule for this device, metric, and condition already exists.'),
+            content: Text(l10n.alertsDuplicateRule),
             backgroundColor: colors.error,
           ),
         );
@@ -146,7 +159,9 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text(_isEditing ? 'Rule updated' : 'Alert rule added')),
+          SnackBar(
+            content: Text(_isEditing ? l10n.alertsRuleUpdated : l10n.alertsRuleAdded),
+          ),
         );
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -163,8 +178,10 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final devices = ref.watch(devicesProvider).valueOrNull ?? const <Device>[];
-    final existingRules = ref.watch(alertRulesControllerProvider).valueOrNull ?? const <AlertRule>[];
+    final existingRules =
+        ref.watch(alertRulesControllerProvider).valueOrNull ?? const <AlertRule>[];
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final meta = SensorThresholds.metaFor(_metric);
@@ -188,7 +205,7 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _isEditing ? 'Edit alert rule' : 'New alert rule',
+                _isEditing ? l10n.alertsEditRuleTitle : l10n.alertsNewRuleTitle,
                 style: textTheme.titleMedium,
               ),
               if (!_isEditing) ...[
@@ -198,29 +215,46 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
                   runSpacing: 8,
                   children: [
                     ActionChip(
-                      label: const Text('Low moisture (<25)'),
-                      onPressed: () => _applyPreset(metric: 'moisture', operator: '<', threshold: '25'),
+                      label: Text(l10n.alertsPresetLowMoisture),
+                      onPressed: () => _applyPreset(
+                        metric: 'moisture',
+                        operator: '<',
+                        threshold: '25',
+                      ),
                     ),
                     ActionChip(
-                      label: const Text('pH out of range'),
-                      onPressed: () => _applyPreset(metric: 'ph', operator: '<', threshold: '5.5'),
+                      label: Text(l10n.alertsPresetPhRange),
+                      onPressed: () => _applyPreset(
+                        metric: 'ph',
+                        operator: '<',
+                        threshold: '5.5',
+                      ),
                     ),
                     ActionChip(
-                      label: const Text('Low battery (<3.5)'),
-                      onPressed: () => _applyPreset(metric: 'battery', operator: '<', threshold: '3.5'),
+                      label: Text(l10n.alertsPresetLowBattery),
+                      onPressed: () => _applyPreset(
+                        metric: 'battery',
+                        operator: '<',
+                        threshold: '3.5',
+                      ),
                     ),
                   ],
                 ),
               ],
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                initialValue: devices.any((d) => d.deviceId == _deviceId) ? _deviceId : null,
-                decoration: const InputDecoration(labelText: 'Device'),
+                initialValue:
+                    devices.any((d) => d.deviceId == _deviceId) ? _deviceId : null,
+                decoration: InputDecoration(labelText: l10n.alertsDeviceLabel),
                 items: [
                   for (final d in devices)
-                    DropdownMenuItem(value: d.deviceId, child: Text('${d.name} (${d.deviceId})')),
+                    DropdownMenuItem(
+                      value: d.deviceId,
+                      child: Text('${d.name} (${d.deviceId})'),
+                    ),
                 ],
-                validator: (v) => v == null || v.isEmpty ? 'Select a device' : null,
+                validator: (v) =>
+                    v == null || v.isEmpty ? l10n.alertsSelectDevice : null,
                 onChanged: _isEditing || _saving
                     ? null
                     : (value) => setState(() => _deviceId = value),
@@ -228,10 +262,13 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 initialValue: _metric,
-                decoration: const InputDecoration(labelText: 'Metric'),
+                decoration: InputDecoration(labelText: l10n.alertsMetricLabel),
                 items: [
                   for (final m in SensorThresholds.allMetrics)
-                    DropdownMenuItem(value: m.key, child: Text(m.label)),
+                    DropdownMenuItem(
+                      value: m.key,
+                      child: Text(l10n.metricLabel(m.key)),
+                    ),
                 ],
                 onChanged: _isEditing || _saving
                     ? null
@@ -240,14 +277,20 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
                       },
               ),
               const SizedBox(height: 16),
-              Text('Condition', style: textTheme.bodyMedium),
+              Text(l10n.alertsConditionLabel, style: textTheme.bodyMedium),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: '<', label: Text('Below (<)')),
-                    ButtonSegment(value: '>', label: Text('Above (>)')),
+                  segments: [
+                    ButtonSegment(
+                      value: '<',
+                      label: Text(l10n.alertsConditionBelow),
+                    ),
+                    ButtonSegment(
+                      value: '>',
+                      label: Text(l10n.alertsConditionAbove),
+                    ),
                   ],
                   selected: {_operator},
                   onSelectionChanged: _isEditing || _saving
@@ -258,13 +301,14 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
               const SizedBox(height: 16),
               AppTextField(
                 controller: _thresholdController,
-                label: 'Threshold',
+                label: l10n.alertsThresholdLabel,
                 icon: Icons.tune,
                 suffixText: meta.unit.isEmpty ? null : meta.unit,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true, signed: true),
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _save(existingRules),
-                validator: _validateThreshold,
+                validator: (v) => _validateThreshold(context, v),
                 enabled: !_saving,
               ),
               const SizedBox(height: 16),
@@ -276,13 +320,13 @@ class _AlertRuleEditorSheetState extends ConsumerState<AlertRuleEditorSheet> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  _previewSentence(devices),
+                  _previewSentence(context, devices),
                   style: textTheme.bodyMedium?.copyWith(color: colors.primary),
                 ),
               ),
               const SizedBox(height: 20),
               PrimaryButton(
-                label: _isEditing ? 'Update rule' : 'Save rule',
+                label: _isEditing ? l10n.alertsUpdateRule : l10n.alertsSaveRule,
                 loading: _saving,
                 onPressed: () => _save(existingRules),
               ),

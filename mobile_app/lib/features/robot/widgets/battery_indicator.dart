@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/theme/app_colors.dart';
 
 class BatteryIndicator extends StatelessWidget {
@@ -17,6 +18,7 @@ class BatteryIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final barColor = _batteryColor(colors);
@@ -29,7 +31,7 @@ class BatteryIndicator extends StatelessWidget {
           children: [
             Icon(Icons.battery_std, size: 18, color: barColor),
             const SizedBox(width: 6),
-            Text('Battery', style: textTheme.bodyMedium),
+            Text(l10n.sensorBattery, style: textTheme.bodyMedium),
             const Spacer(),
             Text(
               '${percent.toStringAsFixed(0)}%',

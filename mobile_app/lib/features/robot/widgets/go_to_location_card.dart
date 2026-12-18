@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/primary_button.dart';
 
@@ -31,19 +32,21 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
     super.dispose();
   }
 
-  String? _validateLat(String? value) {
+  String? _validateLat(BuildContext context, String? value) {
+    final l10n = context.l10n;
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Enter latitude';
+    if (text.isEmpty) return l10n.robotEnterLatitude;
     final lat = double.tryParse(text);
-    if (lat == null || lat < -90 || lat > 90) return 'Must be -90 to 90';
+    if (lat == null || lat < -90 || lat > 90) return l10n.robotLatRange;
     return null;
   }
 
-  String? _validateLon(String? value) {
+  String? _validateLon(BuildContext context, String? value) {
+    final l10n = context.l10n;
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Enter longitude';
+    if (text.isEmpty) return l10n.robotEnterLongitude;
     final lon = double.tryParse(text);
-    if (lon == null || lon < -180 || lon > 180) return 'Must be -180 to 180';
+    if (lon == null || lon < -180 || lon > 180) return l10n.robotLonRange;
     return null;
   }
 
@@ -57,6 +60,7 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     return Card(
       child: Padding(
@@ -66,7 +70,7 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Go to location', style: textTheme.titleMedium),
+              Text(l10n.robotGoToTitle, style: textTheme.titleMedium),
               const SizedBox(height: 12),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,13 +78,13 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
                   Expanded(
                     child: AppTextField(
                       controller: _latController,
-                      label: 'Latitude',
+                      label: l10n.robotLatitude,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                         signed: true,
                       ),
                       textInputAction: TextInputAction.next,
-                      validator: _validateLat,
+                      validator: (v) => _validateLat(context, v),
                       enabled: widget.enabled && !widget.loading,
                     ),
                   ),
@@ -88,14 +92,14 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
                   Expanded(
                     child: AppTextField(
                       controller: _lonController,
-                      label: 'Longitude',
+                      label: l10n.robotLongitude,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                         signed: true,
                       ),
                       textInputAction: TextInputAction.done,
                       onFieldSubmitted: (_) => _submit(),
-                      validator: _validateLon,
+                      validator: (v) => _validateLon(context, v),
                       enabled: widget.enabled && !widget.loading,
                     ),
                   ),
@@ -103,7 +107,7 @@ class _GoToLocationCardState extends State<GoToLocationCard> {
               ),
               const SizedBox(height: 16),
               PrimaryButton(
-                label: 'Send robot here',
+                label: l10n.robotSendHere,
                 loading: widget.loading,
                 onPressed: widget.enabled ? _submit : null,
               ),

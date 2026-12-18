@@ -79,6 +79,27 @@ class RobotStatus {
     return online && !isStale(now: now);
   }
 
+  RobotStatus copyWith({
+    bool? online,
+    DateTime? lastSeen,
+    RobotMode? mode,
+    double? battery,
+    double? lat,
+    double? lon,
+    String? currentTask,
+  }) {
+    return RobotStatus(
+      deviceId: deviceId,
+      online: online ?? this.online,
+      lastSeen: lastSeen ?? this.lastSeen,
+      mode: mode ?? this.mode,
+      battery: battery ?? this.battery,
+      lat: lat ?? this.lat,
+      lon: lon ?? this.lon,
+      currentTask: currentTask ?? this.currentTask,
+    );
+  }
+
   factory RobotStatus.fromJson(Map<String, dynamic> json) {
     final rawLastSeen = json['last_seen'] as String?;
     return RobotStatus(
@@ -92,4 +113,15 @@ class RobotStatus {
       currentTask: json['current_task'] as String?,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'device_id': deviceId,
+        'online': online,
+        if (lastSeen != null) 'last_seen': lastSeen!.toUtc().toIso8601String(),
+        'mode': mode.name,
+        'battery': battery,
+        if (lat != null) 'lat': lat,
+        if (lon != null) 'lon': lon,
+        if (currentTask != null) 'current_task': currentTask,
+      };
 }

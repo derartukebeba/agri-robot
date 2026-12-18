@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/providers.dart';
+import '../../../core/utils/formatters.dart';
 
 class LiveUpdatedText extends ConsumerStatefulWidget {
   const LiveUpdatedText({
@@ -34,25 +36,16 @@ class _LiveUpdatedTextState extends ConsumerState<LiveUpdatedText> {
     super.dispose();
   }
 
-  String _formatUpdated(DateTime? time) {
-    if (time == null) return 'Not updated yet';
-    final diff = DateTime.now().difference(time.toLocal());
-    if (diff.inSeconds < 1) return 'Updated just now';
-    if (diff.inSeconds < 60) return 'Updated ${diff.inSeconds}s ago';
-    if (diff.inMinutes < 60) return 'Updated ${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return 'Updated ${diff.inHours}h ago';
-    return 'Updated ${diff.inDays}d ago';
-  }
-
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final liveTime = ref.watch(deviceLastUpdatedProvider(widget.deviceId));
     final effectiveTime = liveTime ?? widget.fallbackTime;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return Text(
-      _formatUpdated(effectiveTime),
+      Formatters.updatedAgoLocalized(effectiveTime, l10n),
       style: textTheme.bodyMedium?.copyWith(
         fontSize: 12,
         color: colors.onSurface.withValues(alpha: 0.65),

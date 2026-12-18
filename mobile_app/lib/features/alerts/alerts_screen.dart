@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/thresholds.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_colors.dart';
@@ -15,20 +16,34 @@ import 'helpers/alert_grouping.dart';
 import 'models/alert_item.dart';
 import 'models/alert_rule.dart';
 
-class AlertsScreen extends ConsumerWidget {
+class AlertsScreen extends ConsumerStatefulWidget {
   const AlertsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AlertsScreen> createState() => _AlertsScreenState();
+}
+
+class _AlertsScreenState extends ConsumerState<AlertsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(pushServiceProvider).clearNotificationsAndBadge(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Alerts'),
-          bottom: const TabBar(
+          title: Text(l10n.alertsTitle),
+          bottom: TabBar(
             tabs: [
-              Tab(text: 'Alerts'),
-              Tab(text: 'Rules'),
+              Tab(text: l10n.alertsTabAlerts),
+              Tab(text: l10n.alertsTabRules),
             ],
           ),
         ),
@@ -54,12 +69,13 @@ class _AlertsTab extends ConsumerWidget {
   }
 
   Future<void> _ack(BuildContext context, WidgetRef ref, AlertItem alert) async {
+    final l10n = context.l10n;
     try {
       await ref.read(alertsControllerProvider.notifier).acknowledge(alert.id);
     } catch (e) {
       if (!context.mounted) return;
       final colors = Theme.of(context).colorScheme;
-      final message = e is ApiException ? e.message : 'Could not acknowledge alert.';
+      final message = e is ApiException ? e.message : l10n.alertsAckError;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message), backgroundColor: colors.error));
@@ -68,6 +84,7 @@ class _AlertsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final alertsState = ref.watch(alertsControllerProvider);
     final devices = ref.watch(devicesProvider).valueOrNull ?? const <Device>[];
     final colors = Theme.of(context).colorScheme;
@@ -76,7 +93,7 @@ class _AlertsTab extends ConsumerWidget {
     return alertsState.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => ErrorState(
-        message: e is ApiException ? e.message : 'Unable to load alerts.',
+        message: e is ApiException ? e.message : l10n.alertsLoadError,
         onRetry: () => ref.read(alertsControllerProvider.notifier).refresh(),
       ),
       data: (alerts) {
@@ -84,18 +101,18 @@ class _AlertsTab extends ConsumerWidget {
           return RefreshIndicator(
             onRefresh: () => ref.read(alertsControllerProvider.notifier).refresh(),
             child: ListView(
-              children: const [
-                SizedBox(height: 120),
+              children: [
+                const SizedBox(height: 120),
                 EmptyState(
                   icon: Icons.check_circle_outline,
-                  title: 'No alerts. Your field looks healthy.',
+                  title: l10n.alertsEmptyTitle,
                 ),
               ],
             ),
           );
         }
 
-        final groups = groupAlertsByDay(alerts);
+        final groups = groupAlertsByDay(alerts, l10n: l10n);
         return RefreshIndicator(
           onRefresh: () => ref.read(alertsControllerProvider.notifier).refresh(),
           child: ListView(
@@ -137,6 +154,7 @@ class _AlertRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final unacked = !alert.acknowledged;
     final card = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -169,7 +187,7 @@ class _AlertRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '$deviceName  •  Value ${Formatters.number(alert.value)}  •  ${Formatters.alertTime(alert.createdAt)}',
+                      '$deviceName  •  ${l10n.alertsValueLabel(Formatters.number(alert.value))}  •  ${Formatters.alertTime(alert.createdAt)}',
                       style: textTheme.bodyMedium?.copyWith(
                         fontSize: 12,
                         color: colors.onSurface.withValues(alpha: 0.7),
@@ -181,7 +199,7 @@ class _AlertRow extends StatelessWidget {
                         alignment: Alignment.centerLeft,
                         child: TextButton(
                           onPressed: onAcknowledge,
-                          child: const Text('Acknowledge'),
+                          child: Text(l10n.alertsAcknowledge),
                         ),
                       ),
                     ],
@@ -221,26 +239,28 @@ class _AlertRow extends StatelessWidget {
 class _RulesTab extends ConsumerWidget {
   const _RulesTab();
 
-  String _formatRuleTitle(AlertRule rule) {
+  String _formatRuleTitle(BuildContext context, AlertRule rule) {
+    final l10n = context.l10n;
     final meta = SensorThresholds.metaFor(rule.metric);
     final unitSuffix = meta.unit.isEmpty ? '' : ' ${meta.unit}';
-    return '${meta.label} ${rule.operator} ${Formatters.number(rule.threshold)}$unitSuffix on ${rule.deviceId}';
+    return '${l10n.metricLabel(rule.metric)} ${rule.operator} ${Formatters.number(rule.threshold)}$unitSuffix • ${rule.deviceId}';
   }
 
   Future<bool> _confirmDelete(BuildContext context, AlertRule rule) async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete rule?'),
-        content: Text('Remove "${_formatRuleTitle(rule)}"?'),
+        title: Text(l10n.alertsDeleteRuleTitle),
+        content: Text(l10n.alertsDeleteRuleMessage(_formatRuleTitle(context, rule))),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
+            child: Text(l10n.commonDelete),
           ),
         ],
       ),
@@ -249,6 +269,7 @@ class _RulesTab extends ConsumerWidget {
   }
 
   Future<void> _deleteWithUndo(BuildContext context, WidgetRef ref, AlertRule rule) async {
+    final l10n = context.l10n;
     final controller = ref.read(alertRulesControllerProvider.notifier);
     try {
       await controller.deleteRule(rule);
@@ -257,9 +278,9 @@ class _RulesTab extends ConsumerWidget {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: const Text('Rule deleted'),
+            content: Text(l10n.alertsRuleDeleted),
             action: SnackBarAction(
-              label: 'Undo',
+              label: l10n.commonUndo,
               onPressed: () {
                 controller.restoreRule(rule);
               },
@@ -269,7 +290,7 @@ class _RulesTab extends ConsumerWidget {
     } catch (e) {
       if (!context.mounted) return;
       final colors = Theme.of(context).colorScheme;
-      final message = e is ApiException ? e.message : 'Could not delete rule.';
+      final message = e is ApiException ? e.message : l10n.alertsRuleDeleteError;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message), backgroundColor: colors.error));
@@ -282,12 +303,13 @@ class _RulesTab extends ConsumerWidget {
     AlertRule rule,
     bool enabled,
   ) async {
+    final l10n = context.l10n;
     try {
       await ref.read(alertRulesControllerProvider.notifier).toggleEnabled(rule, enabled);
     } catch (e) {
       if (!context.mounted) return;
       final colors = Theme.of(context).colorScheme;
-      final message = e is ApiException ? e.message : 'Could not update rule.';
+      final message = e is ApiException ? e.message : l10n.alertsRuleUpdateError;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message), backgroundColor: colors.error));
@@ -296,6 +318,7 @@ class _RulesTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final rulesState = ref.watch(alertRulesControllerProvider);
     final colors = Theme.of(context).colorScheme;
 
@@ -303,21 +326,21 @@ class _RulesTab extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showAlertRuleEditor(context),
         icon: const Icon(Icons.add),
-        label: const Text('Add rule'),
+        label: Text(l10n.alertsAddRule),
       ),
       body: rulesState.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorState(
-          message: e is ApiException ? e.message : 'Unable to load alert rules.',
+          message: e is ApiException ? e.message : l10n.alertsLoadRulesError,
           onRetry: () => ref.read(alertRulesControllerProvider.notifier).refresh(),
         ),
         data: (rules) {
           if (rules.isEmpty) {
             return EmptyState(
               icon: Icons.rule_outlined,
-              title: 'No alert rules yet',
-              subtitle: 'Create a rule to get notified when sensor readings cross a threshold.',
-              actionLabel: 'Add rule',
+              title: l10n.alertsRulesEmptyTitle,
+              subtitle: l10n.alertsRulesEmptySubtitle,
+              actionLabel: l10n.alertsAddRule,
               onAction: () => showAlertRuleEditor(context),
             );
           }
@@ -347,7 +370,7 @@ class _RulesTab extends ConsumerWidget {
                   child: Card(
                     child: ListTile(
                       onTap: () => showAlertRuleEditor(context, existingRule: rule),
-                      title: Text(_formatRuleTitle(rule)),
+                      title: Text(_formatRuleTitle(context, rule)),
                       trailing: Switch(
                         value: rule.enabled,
                         onChanged: (value) => _toggleRule(context, ref, rule, value),

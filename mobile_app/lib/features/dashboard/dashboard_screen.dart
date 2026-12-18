@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/thresholds.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/live/live_service.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
+import '../../core/storage/offline_cache_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/error_state.dart';
@@ -18,6 +20,7 @@ import 'models/device.dart';
 import 'models/sensor_reading.dart';
 import 'widgets/connection_indicator.dart';
 import 'widgets/live_updated_text.dart';
+import 'widgets/offline_status_banner.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -60,7 +63,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     if (devices != null) {
       for (final d in devices) {
         if (d.isSoilNode) {
-          ref.invalidate(latestProvider(d.deviceId));
+          ref.read(latestProvider(d.deviceId).notifier).refresh();
         }
       }
     }
@@ -68,30 +71,38 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Future<void> _refreshAll() async {
+    final hasNet = await ref.read(connectivityServiceProvider).checkOnline();
+    if (!hasNet) {
+      ref.read(networkReachableProvider.notifier).state = false;
+    }
     ref.invalidate(devicesProvider);
     final devices = ref.read(devicesProvider).valueOrNull;
     if (devices != null) {
       for (final d in devices) {
-        ref.invalidate(latestProvider(d.deviceId));
+        if (d.isSoilNode) {
+          await ref.read(latestProvider(d.deviceId).notifier).refresh();
+        }
       }
     }
     await ref.read(alertsControllerProvider.notifier).refresh();
+    ref.read(liveServiceProvider).reconnectNow();
   }
 
   Future<void> _confirmLogout() async {
+    final l10n = context.l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Log out'),
-        content: const Text('Are you sure you want to sign out?'),
+        title: Text(l10n.authLogoutConfirmTitle),
+        content: Text(l10n.authLogoutConfirmMessage),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Log out'),
+            child: Text(l10n.authLogout),
           ),
         ],
       ),
@@ -108,19 +119,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       if (state != null) _syncFallbackTimer(state);
     });
 
+    final l10n = context.l10n;
     final devicesAsync = ref.watch(devicesProvider);
     final unackedCount = ref.watch(unreadAlertCountProvider);
     final latestAlert = ref.watch(latestAlertProvider);
+    final isOffline = ref.watch(isOfflineProvider);
+    final devicesFreshness = ref.watch(devicesFreshnessProvider);
+    final devicesLastUpdated = ref.watch(devicesLastUpdatedProvider);
     final colors = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Field'),
+        title: Text(l10n.dashboardTitle),
         actions: [
           const ConnectionIndicator(),
           const SizedBox(width: 4),
           IconButton(
-            tooltip: 'Alerts',
+            tooltip: l10n.navAlerts,
             onPressed: () => context.push('/alerts'),
             icon: Badge(
               isLabelVisible: unackedCount > 0,
@@ -131,22 +146,83 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ),
           IconButton(
-            tooltip: 'Add device',
+            tooltip: l10n.dashboardAddDevice,
             icon: const Icon(Icons.add),
             onPressed: () => context.push('/devices/add'),
           ),
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout),
-            onPressed: _confirmLogout,
+          PopupMenuButton<String>(
+            tooltip: l10n.dashboardMenuTooltip,
+            onSelected: (value) {
+              if (value == 'notifications') {
+                context.push('/settings/notifications');
+              } else if (value == 'settings') {
+                context.push('/settings');
+              } else if (value == 'help') {
+                context.push('/settings/help');
+              } else if (value == 'logout') {
+                _confirmLogout();
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'notifications',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.notifications_active_outlined),
+                  title: Text(l10n.settingsNotificationsTitle),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'settings',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.settings_outlined),
+                  title: Text(l10n.navSettings),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'help',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.help_outline),
+                  title: Text(l10n.navHelpCenter),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'logout',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.logout),
+                  title: Text(l10n.authLogout),
+                ),
+              ),
+            ],
           ),
         ],
       ),
       body: devicesAsync.when(
         loading: () => const _DashboardSkeleton(),
-        error: (e, _) => ErrorState(
-          message: e is ApiException ? e.message : 'Unable to load your field devices.',
-          onRetry: _refreshAll,
+        error: (e, _) => Column(
+          children: [
+            if (isOffline)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: OfflineStatusBanner(
+                  lastUpdated: devicesLastUpdated,
+                  onRetry: _refreshAll,
+                ),
+              ),
+            Expanded(
+              child: ErrorState(
+                message: isOffline
+                    ? l10n.offlineNoCachedData
+                    : (e is ApiException
+                        ? e.message
+                        : l10n.dashboardLoadDevicesError),
+                onRetry: _refreshAll,
+              ),
+            ),
+          ],
         ),
         data: (devices) {
           if (devices.isEmpty) {
@@ -154,12 +230,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               onRefresh: _refreshAll,
               child: ListView(
                 children: [
+                  if (isOffline)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: OfflineStatusBanner(
+                        lastUpdated: devicesLastUpdated,
+                        onRetry: _refreshAll,
+                      ),
+                    ),
                   const SizedBox(height: 100),
                   EmptyState(
                     icon: Icons.sensors,
-                    title: 'No devices yet',
-                    subtitle: 'Add a soil node or agricultural robot to start monitoring your field.',
-                    actionLabel: 'Add device',
+                    title: l10n.dashboardNoDevicesTitle,
+                    subtitle: l10n.dashboardNoDevicesSubtitle,
+                    actionLabel: l10n.dashboardAddDevice,
                     onAction: () => context.push('/devices/add'),
                   ),
                 ],
@@ -167,13 +251,23 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             );
           }
 
-          final onlineCount = devices.where((d) => d.online).length;
+          final showOfflineBanner =
+              isOffline || devicesFreshness == DataFreshness.cached;
+          final onlineCount =
+              showOfflineBanner ? 0 : devices.where((d) => d.online).length;
 
           return RefreshIndicator(
             onRefresh: _refreshAll,
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (showOfflineBanner) ...[
+                  OfflineStatusBanner(
+                    lastUpdated: devicesLastUpdated,
+                    onRetry: _refreshAll,
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 _SummaryRow(
                   onlineCount: onlineCount,
                   totalCount: devices.length,
@@ -182,7 +276,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
                 const SizedBox(height: 16),
                 for (final device in devices) ...[
-                  _DeviceCard(device: device),
+                  _DeviceCard(device: device, parentOffline: showOfflineBanner),
                   const SizedBox(height: 12),
                 ],
               ],
@@ -209,6 +303,7 @@ class _SummaryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -227,9 +322,12 @@ class _SummaryRow extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('$onlineCount / $totalCount online', style: textTheme.titleMedium),
                         Text(
-                          'Active devices',
+                          l10n.dashboardActiveDevicesCount(onlineCount, totalCount),
+                          style: textTheme.titleMedium,
+                        ),
+                        Text(
+                          l10n.dashboardActiveDevices,
                           style: textTheme.bodyMedium?.copyWith(
                             fontSize: 12,
                             color: colors.onSurface.withValues(alpha: 0.7),
@@ -259,7 +357,7 @@ class _SummaryRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Latest alert',
+                      l10n.dashboardLatestAlert,
                       style: textTheme.bodyMedium?.copyWith(
                         fontSize: 12,
                         color: colors.primary,
@@ -268,7 +366,7 @@ class _SummaryRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      latestAlert?.message ?? 'No recent alerts',
+                      latestAlert?.message ?? l10n.dashboardNoRecentAlerts,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodyMedium,
@@ -285,14 +383,21 @@ class _SummaryRow extends StatelessWidget {
 }
 
 class _DeviceCard extends ConsumerWidget {
-  const _DeviceCard({required this.device});
+  const _DeviceCard({
+    required this.device,
+    required this.parentOffline,
+  });
 
   final Device device;
+  final bool parentOffline;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final freshness = ref.watch(deviceFreshnessProvider(device.deviceId));
+    final isCached = parentOffline || freshness == DataFreshness.cached;
+    final effectiveOnline = !isCached && device.online;
 
     return Card(
       child: Padding(
@@ -301,7 +406,9 @@ class _DeviceCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InkWell(
-              onTap: device.isSoilNode ? () => context.push('/device/${device.deviceId}') : null,
+              onTap: device.isSoilNode
+                  ? () => context.push('/device/${device.deviceId}')
+                  : null,
               borderRadius: BorderRadius.circular(8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,7 +423,10 @@ class _DeviceCard extends ConsumerWidget {
                               child: Text(device.name, style: textTheme.titleMedium),
                             ),
                             const SizedBox(width: 8),
-                            StatusDot(online: device.online),
+                            StatusDot(online: effectiveOnline),
+                            const SizedBox(width: 8),
+                            if (freshness != DataFreshness.none || isCached)
+                              CachedDataBadge(isCached: isCached),
                           ],
                         ),
                         const SizedBox(height: 4),
@@ -340,7 +450,7 @@ class _DeviceCard extends ConsumerWidget {
             if (device.isSoilNode)
               _SoilSensorSection(deviceId: device.deviceId)
             else
-              _RobotSection(device: device),
+              _RobotSection(device: device, effectiveOnline: effectiveOnline),
             const SizedBox(height: 10),
             LiveUpdatedText(
               deviceId: device.deviceId,
@@ -360,6 +470,7 @@ class _SoilSensorSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final latestAsync = ref.watch(latestProvider(deviceId));
 
     return latestAsync.when(
@@ -373,13 +484,13 @@ class _SoilSensorSection extends ConsumerWidget {
         children: [
           Expanded(
             child: Text(
-              e is ApiException ? e.message : 'Could not load sensor readings.',
+              e is ApiException ? e.message : l10n.dashboardLoadSensorsError,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
           TextButton(
-            onPressed: () => ref.invalidate(latestProvider(deviceId)),
-            child: const Text('Retry'),
+            onPressed: () => ref.read(latestProvider(deviceId).notifier).refresh(),
+            child: Text(l10n.commonRetry),
           ),
         ],
       ),
@@ -402,10 +513,11 @@ class _SensorGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tiles = [
       SensorTile(
         icon: Icons.water_drop_outlined,
-        label: 'Moisture',
+        label: l10n.sensorMoistureShort,
         value: Formatters.number(reading.moisture),
         unit: '%',
         status: SensorThresholds.evaluateStatus('moisture', reading.moisture),
@@ -413,14 +525,14 @@ class _SensorGrid extends StatelessWidget {
       ),
       SensorTile(
         icon: Icons.science_outlined,
-        label: 'pH',
+        label: l10n.sensorPhShort,
         value: Formatters.number(reading.ph),
         status: SensorThresholds.evaluateStatus('ph', reading.ph),
         onTap: onTapTile,
       ),
       SensorTile(
         icon: Icons.thermostat_outlined,
-        label: 'Temperature',
+        label: l10n.sensorTemperature,
         value: Formatters.number(reading.temp),
         unit: '°C',
         status: SensorThresholds.evaluateStatus('temp', reading.temp),
@@ -428,7 +540,7 @@ class _SensorGrid extends StatelessWidget {
       ),
       SensorTile(
         icon: Icons.air,
-        label: 'Humidity',
+        label: l10n.sensorHumidity,
         value: Formatters.number(reading.humidity),
         unit: '%',
         status: SensorThresholds.evaluateStatus('humidity', reading.humidity),
@@ -457,7 +569,7 @@ class _SensorGrid extends StatelessWidget {
       ),
       SensorTile(
         icon: Icons.battery_std,
-        label: 'Battery',
+        label: l10n.sensorBattery,
         value: Formatters.number(reading.battery),
         unit: 'V',
         status: SensorThresholds.evaluateStatus('battery', reading.battery),
@@ -483,24 +595,34 @@ class _SensorGrid extends StatelessWidget {
 }
 
 class _RobotSection extends StatelessWidget {
-  const _RobotSection({required this.device});
+  const _RobotSection({
+    required this.device,
+    required this.effectiveOnline,
+  });
 
   final Device device;
+  final bool effectiveOnline;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
+    final statusLabel = effectiveOnline ? l10n.commonOnline : l10n.commonOffline;
+
     return Row(
       children: [
         Expanded(
           child: Text(
-            'Status: ${device.online ? 'Online' : 'Offline'} (${device.kind})',
+            l10n.dashboardRobotStatusLine(
+              statusLabel,
+              l10n.deviceKindLabelFor(device.kind),
+            ),
             style: textTheme.bodyMedium,
           ),
         ),
         FilledButton(
           onPressed: () => context.push('/robot/${device.deviceId}'),
-          child: const Text('Control robot'),
+          child: Text(l10n.dashboardControlRobot),
         ),
       ],
     );

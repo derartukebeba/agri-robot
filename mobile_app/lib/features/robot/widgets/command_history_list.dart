@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../models/robot_command.dart';
@@ -16,10 +17,11 @@ class CommandHistoryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     if (commands.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.history,
-        title: 'No commands sent yet',
+        title: l10n.robotNoCommands,
       );
     }
 
@@ -43,7 +45,10 @@ class CommandHistoryList extends StatelessWidget {
               : cmd.status;
 
           return ListTile(
-            title: Text(cmd.action, style: textTheme.titleMedium),
+            title: Text(
+              l10n.commandActionLabel(cmd.action),
+              style: textTheme.titleMedium,
+            ),
             subtitle: Text(
               Formatters.commandTime(cmd.createdAt),
               style: textTheme.bodyMedium?.copyWith(

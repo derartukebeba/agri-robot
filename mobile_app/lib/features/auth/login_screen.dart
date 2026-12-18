@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/widgets/app_logo.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/server_url_button.dart';
@@ -52,7 +54,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -67,48 +69,49 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircleAvatar(
-                      radius: 36,
-                      backgroundColor: colors.secondary,
-                      child: Icon(Icons.agriculture, size: 36, color: colors.primary),
-                    ),
+                    const AppLogo(size: 100),
                     const SizedBox(height: 16),
-                    Text('Agri Robot', style: textTheme.headlineMedium),
+                    Text(l10n.appTitle, style: textTheme.headlineMedium),
                     const SizedBox(height: 32),
                     AppTextField(
                       controller: _emailController,
-                      label: 'Email',
+                      label: l10n.authEmailLabel,
                       icon: Icons.email_outlined,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
-                      validator: AuthValidators.email,
+                      validator: (v) => AuthValidators.email(v, l10n),
                       enabled: !_loading,
                     ),
                     const SizedBox(height: 16),
                     AppTextField(
                       controller: _passwordController,
-                      label: 'Password',
+                      label: l10n.authPasswordLabel,
                       icon: Icons.lock_outline,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
                       onFieldSubmitted: (_) => _submit(),
-                      validator: AuthValidators.password,
+                      validator: (v) => AuthValidators.password(v, l10n),
                       enabled: !_loading,
                       suffixIcon: IconButton(
-                        icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                        onPressed: () =>
+                            setState(() => _obscurePassword = !_obscurePassword),
                       ),
                     ),
                     const SizedBox(height: 24),
                     PrimaryButton(
-                      label: 'Sign in',
+                      label: l10n.authSignIn,
                       loading: _loading,
                       onPressed: _submit,
                     ),
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: _loading ? null : () => context.go('/register'),
-                      child: const Text('Create account'),
+                      child: Text(l10n.authCreateAccount),
                     ),
                     const SizedBox(height: 8),
                     const ServerUrlButton(),

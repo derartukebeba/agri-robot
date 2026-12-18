@@ -11,9 +11,81 @@ import 'api_client.dart';
 import 'config.dart';
 import 'live/live_event.dart';
 import 'live/live_service.dart';
+import 'network/connectivity_service.dart';
+import 'push/push_service.dart';
+import 'storage/offline_cache_service.dart';
 import 'storage/token_storage.dart';
 
+enum SensorSyncStatus { idle, syncing, synced, offlineCached, error }
+
+class SensorSyncState {
+  const SensorSyncState({
+    this.status = SensorSyncStatus.idle,
+    this.freshness = DataFreshness.none,
+    this.lastUpdatedAt,
+    this.errorMessage,
+  });
+
+  final SensorSyncStatus status;
+  final DataFreshness freshness;
+  final DateTime? lastUpdatedAt;
+  final String? errorMessage;
+
+  SensorSyncState copyWith({
+    SensorSyncStatus? status,
+    DataFreshness? freshness,
+    DateTime? lastUpdatedAt,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return SensorSyncState(
+      status: status ?? this.status,
+      freshness: freshness ?? this.freshness,
+      lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
 final tokenStorageProvider = Provider<TokenStorage>((_) => const TokenStorage());
+
+final offlineCacheServiceProvider = Provider<OfflineCacheService>(
+  (_) => OfflineCacheService(),
+);
+
+final connectivityServiceProvider = Provider<ConnectivityService>(
+  (_) => ConnectivityService(),
+);
+
+final connectivityStatusProvider = StreamProvider<bool>((ref) async* {
+  final service = ref.read(connectivityServiceProvider);
+  yield await service.checkOnline();
+  yield* service.onStatusChanged;
+});
+
+final networkReachableProvider = StateProvider<bool>((_) => true);
+
+final isOfflineProvider = Provider<bool>((ref) {
+  final hasTransport = ref.watch(connectivityStatusProvider).valueOrNull ?? true;
+  if (!hasTransport) return true;
+  final reachable = ref.watch(networkReachableProvider);
+  return !reachable;
+});
+
+final devicesFreshnessProvider = StateProvider<DataFreshness>(
+  (_) => DataFreshness.none,
+);
+
+final devicesLastUpdatedProvider = StateProvider<DateTime?>((_) => null);
+
+final deviceFreshnessProvider = StateProvider.family<DataFreshness, String>(
+  (_, __) => DataFreshness.none,
+);
+
+final sensorSyncStateProvider =
+    StateProvider.family<SensorSyncState, String>(
+  (_, __) => const SensorSyncState(),
+);
 
 final serverUrlProvider = StateNotifierProvider<ServerUrlNotifier, String>(
   (ref) => ServerUrlNotifier(ref),
@@ -66,6 +138,9 @@ final liveServiceProvider = Provider<LiveService>((ref) {
       ref.read(authControllerProvider.notifier).forceLogout();
     },
     onReconnected: () {
+      Future.microtask(() {
+        ref.read(networkReachableProvider.notifier).state = true;
+      });
       ref.invalidate(devicesProvider);
       ref.read(alertsControllerProvider.notifier).refresh();
     },
@@ -73,6 +148,34 @@ final liveServiceProvider = Provider<LiveService>((ref) {
   ref.listen<String>(serverUrlProvider, (_, next) {
     service.setWsBaseUrl(AppConfig.wsUrlFor(next));
   });
+  ref.onDispose(() {
+    service.dispose();
+  });
+  return service;
+});
+
+final pushStateProvider = StateNotifierProvider<PushStateNotifier, PushState>(
+  (ref) => PushStateNotifier(),
+);
+
+class PushStateNotifier extends StateNotifier<PushState> {
+  PushStateNotifier() : super(const PushState());
+
+  void update(PushState next) {
+    if (mounted) state = next;
+  }
+}
+
+final pushServiceProvider = Provider<PushService>((ref) {
+  final service = PushService(
+    storage: ref.read(tokenStorageProvider),
+    apiClient: ref.read(apiProvider),
+    onStateChanged: (next) {
+      Future.microtask(() {
+        ref.read(pushStateProvider.notifier).update(next);
+      });
+    },
+  );
   ref.onDispose(() {
     service.dispose();
   });
@@ -92,18 +195,41 @@ final connectionStateProvider = StreamProvider<LiveConnectionState>((ref) async*
 final deviceLastUpdatedProvider = StateProvider.family<DateTime?, String>((ref, id) => null);
 
 final devicesProvider = FutureProvider<List<Device>>((ref) async {
-  final list = await ref.read(apiProvider).devices();
-  for (final d in list) {
-    if (d.lastSeen != null) {
-      final current = ref.read(deviceLastUpdatedProvider(d.deviceId));
-      if (current == null || d.lastSeen!.isAfter(current)) {
-        Future.microtask(() {
-          ref.read(deviceLastUpdatedProvider(d.deviceId).notifier).state = d.lastSeen;
-        });
+  final cache = ref.read(offlineCacheServiceProvider);
+  try {
+    final list = await ref.read(apiProvider).devices();
+    final now = DateTime.now();
+    await cache.saveDevices(list, timestamp: now);
+    Future.microtask(() {
+      ref.read(networkReachableProvider.notifier).state = true;
+      ref.read(devicesFreshnessProvider.notifier).state = DataFreshness.live;
+      ref.read(devicesLastUpdatedProvider.notifier).state = now;
+    });
+    for (final d in list) {
+      if (d.lastSeen != null) {
+        final current = ref.read(deviceLastUpdatedProvider(d.deviceId));
+        if (current == null || d.lastSeen!.isAfter(current)) {
+          Future.microtask(() {
+            ref.read(deviceLastUpdatedProvider(d.deviceId).notifier).state = d.lastSeen;
+          });
+        }
       }
     }
+    return list;
+  } catch (_) {
+    final cached = await cache.readDevices();
+    Future.microtask(() {
+      ref.read(networkReachableProvider.notifier).state = false;
+    });
+    if (cached != null) {
+      Future.microtask(() {
+        ref.read(devicesFreshnessProvider.notifier).state = DataFreshness.cached;
+        ref.read(devicesLastUpdatedProvider.notifier).state = cached.updatedAt;
+      });
+      return cached.devices;
+    }
+    rethrow;
   }
-  return list;
 });
 
 final alertsProvider = alertsControllerProvider;
@@ -133,20 +259,130 @@ class LatestReadingNotifier extends StateNotifier<AsyncValue<SensorReading>> {
   }
 
   Future<void> refresh() async {
+    final cache = _ref.read(offlineCacheServiceProvider);
+    _setSyncState(
+      status: SensorSyncStatus.syncing,
+      clearError: true,
+    );
+
+    if (!state.hasValue) {
+      final warmCached = await cache.readSensorReading(deviceId);
+      if (!mounted) return;
+      if (warmCached != null && warmCached.reading.hasAnyValidValue) {
+        state = AsyncValue.data(warmCached.reading);
+        _updateFreshness(DataFreshness.cached, warmCached.updatedAt);
+      }
+    }
+
     try {
       final reading = await _ref.read(apiProvider).latest(deviceId);
       if (!mounted) return;
+
+      if (!reading.hasAnyValidValue) {
+        // Never overwrite valid cached readings with an empty/invalid response.
+        final cached = await cache.readSensorReading(deviceId);
+        if (!mounted) return;
+        if (cached != null && cached.reading.hasAnyValidValue) {
+          state = AsyncValue.data(cached.reading);
+          _updateFreshness(DataFreshness.cached, cached.updatedAt);
+          _setSyncState(
+            status: SensorSyncStatus.offlineCached,
+            freshness: DataFreshness.cached,
+            lastUpdatedAt: cached.updatedAt,
+          );
+          return;
+        }
+      }
+
+      final now = DateTime.now();
       state = AsyncValue.data(reading);
-      _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state ??= DateTime.now();
+      _ref.read(networkReachableProvider.notifier).state = true;
+      _updateFreshness(DataFreshness.live, now);
+      if (reading.hasAnyValidValue) {
+        await cache.saveSensorReading(deviceId, reading, timestamp: now);
+      }
+      _setSyncState(
+        status: SensorSyncStatus.synced,
+        freshness: DataFreshness.live,
+        lastUpdatedAt: now,
+        clearError: true,
+      );
     } catch (e, st) {
-      if (mounted) state = AsyncValue.error(e, st);
+      if (!mounted) return;
+      _ref.read(networkReachableProvider.notifier).state = false;
+      final cached = await cache.readSensorReading(deviceId);
+      if (!mounted) return;
+
+      if (cached != null && cached.reading.hasAnyValidValue) {
+        state = AsyncValue.data(cached.reading);
+        _updateFreshness(DataFreshness.cached, cached.updatedAt);
+        _setSyncState(
+          status: SensorSyncStatus.offlineCached,
+          freshness: DataFreshness.cached,
+          lastUpdatedAt: cached.updatedAt,
+          errorMessage: e.toString(),
+        );
+      } else {
+        state = AsyncValue.error(e, st);
+        _setSyncState(
+          status: SensorSyncStatus.error,
+          freshness: DataFreshness.none,
+          errorMessage: e.toString(),
+        );
+      }
     }
   }
 
   void applyTelemetry(Map<String, dynamic> data, DateTime timestamp) {
     final base = state.valueOrNull ?? const SensorReading();
-    state = AsyncValue.data(base.mergeFromJson(data));
-    _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state = timestamp;
+    final merged = base.mergeFromJson(data);
+    if (!merged.hasAnyValidValue) {
+      return;
+    }
+    state = AsyncValue.data(merged);
+    _ref.read(networkReachableProvider.notifier).state = true;
+    _updateFreshness(DataFreshness.live, timestamp);
+    _setSyncState(
+      status: SensorSyncStatus.synced,
+      freshness: DataFreshness.live,
+      lastUpdatedAt: timestamp,
+      clearError: true,
+    );
+    unawaited(
+      _ref.read(offlineCacheServiceProvider).saveSensorReading(
+            deviceId,
+            merged,
+            timestamp: timestamp,
+          ),
+    );
+  }
+
+  void _updateFreshness(DataFreshness freshness, DateTime timestamp) {
+    Future.microtask(() {
+      if (!mounted) return;
+      _ref.read(deviceFreshnessProvider(deviceId).notifier).state = freshness;
+      _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state = timestamp;
+    });
+  }
+
+  void _setSyncState({
+    SensorSyncStatus? status,
+    DataFreshness? freshness,
+    DateTime? lastUpdatedAt,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    Future.microtask(() {
+      if (!mounted) return;
+      final prev = _ref.read(sensorSyncStateProvider(deviceId));
+      _ref.read(sensorSyncStateProvider(deviceId).notifier).state = prev.copyWith(
+        status: status,
+        freshness: freshness,
+        lastUpdatedAt: lastUpdatedAt,
+        errorMessage: errorMessage,
+        clearError: clearError,
+      );
+    });
   }
 }
 
@@ -177,7 +413,7 @@ class SeriesNotifier extends StateNotifier<AsyncValue<List<SeriesPoint>>> {
       final event = next.valueOrNull;
       if (event is TelemetryEvent && event.deviceId == deviceId) {
         final rawValue = event.data[metric];
-        if (rawValue is num) {
+        if (rawValue is num && !rawValue.toDouble().isNaN && !rawValue.toDouble().isInfinite) {
           appendPoint(SeriesPoint(time: event.timestamp, value: rawValue.toDouble()));
         }
       }
@@ -315,14 +551,29 @@ class RobotStatusNotifier extends StateNotifier<AsyncValue<RobotStatus>> {
   }
 
   Future<void> refresh() async {
+    final cache = _ref.read(offlineCacheServiceProvider);
     try {
       final status = await _ref.read(apiProvider).robotStatus(deviceId);
       if (!mounted) return;
       state = AsyncValue.data(status);
-      _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state =
-          status.lastSeen ?? DateTime.now();
+      _ref.read(networkReachableProvider.notifier).state = true;
+      final updatedAt = status.lastSeen ?? DateTime.now();
+      _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state = updatedAt;
+      _ref.read(deviceFreshnessProvider(deviceId).notifier).state = DataFreshness.live;
+      await cache.saveRobotStatus(deviceId, status, timestamp: updatedAt);
     } catch (e, st) {
-      if (mounted) state = AsyncValue.error(e, st);
+      if (!mounted) return;
+      _ref.read(networkReachableProvider.notifier).state = false;
+      final cached = await cache.readRobotStatus(deviceId);
+      if (!mounted) return;
+      if (cached != null) {
+        // Safety rule: cached robot status always sets online = false.
+        state = AsyncValue.data(cached.status.copyWith(online: false));
+        _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state = cached.updatedAt;
+        _ref.read(deviceFreshnessProvider(deviceId).notifier).state = DataFreshness.cached;
+      } else {
+        state = AsyncValue.error(e, st);
+      }
     }
   }
 
@@ -339,7 +590,16 @@ class RobotStatusNotifier extends StateNotifier<AsyncValue<RobotStatus>> {
       'current_task': data.containsKey('current_task') ? data['current_task'] : prev?.currentTask,
     });
     state = AsyncValue.data(next);
+    _ref.read(networkReachableProvider.notifier).state = true;
     _ref.read(deviceLastUpdatedProvider(deviceId).notifier).state = timestamp;
+    _ref.read(deviceFreshnessProvider(deviceId).notifier).state = DataFreshness.live;
+    unawaited(
+      _ref.read(offlineCacheServiceProvider).saveRobotStatus(
+            deviceId,
+            next,
+            timestamp: timestamp,
+          ),
+    );
   }
 
   @override

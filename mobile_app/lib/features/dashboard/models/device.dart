@@ -31,4 +31,14 @@ class Device {
       lastSeen: rawLastSeen != null ? DateTime.tryParse(rawLastSeen) : null,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'device_id': deviceId,
+        'name': name,
+        'kind': kind,
+        if (fieldName != null) 'field_name': fieldName,
+        'online': online,
+        if (lastSeen != null) 'last_seen': lastSeen!.toUtc().toIso8601String(),
+      };
 }

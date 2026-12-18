@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 import '../../../core/live/live_service.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_colors.dart';
@@ -10,17 +11,23 @@ class ConnectionIndicator extends ConsumerWidget {
   const ConnectionIndicator({super.key});
 
   (Color dotColor, String label) _appearance(
+    BuildContext context,
     LiveConnectionState state,
     ColorScheme colors,
+    bool isOffline,
   ) {
+    final l10n = context.l10n;
+    if (isOffline) {
+      return (colors.onSurface.withValues(alpha: 0.38), l10n.commonOffline);
+    }
     switch (state) {
       case LiveConnectionState.connected:
-        return (colors.success, 'Live');
+        return (colors.success, l10n.commonLive);
       case LiveConnectionState.connecting:
       case LiveConnectionState.reconnecting:
-        return (colors.warning, 'Reconnecting...');
+        return (colors.warning, l10n.commonReconnecting);
       case LiveConnectionState.offline:
-        return (colors.onSurface.withValues(alpha: 0.38), 'Offline');
+        return (colors.onSurface.withValues(alpha: 0.38), l10n.commonOffline);
     }
   }
 
@@ -30,11 +37,14 @@ class ConnectionIndicator extends ConsumerWidget {
       useSafeArea: true,
       builder: (sheetContext) => Consumer(
         builder: (context, ref, _) {
+          final l10n = context.l10n;
           final service = ref.read(liveServiceProvider);
-          final state = ref.watch(connectionStateProvider).valueOrNull ?? service.currentState;
+          final state =
+              ref.watch(connectionStateProvider).valueOrNull ?? service.currentState;
+          final isOffline = ref.watch(isOfflineProvider);
           final colors = Theme.of(context).colorScheme;
           final textTheme = Theme.of(context).textTheme;
-          final (dotColor, label) = _appearance(state, colors);
+          final (dotColor, label) = _appearance(context, state, colors, isOffline);
           final lastMsg = service.lastMessageAt;
 
           return Padding(
@@ -47,21 +57,24 @@ class ConnectionIndicator extends ConsumerWidget {
                   children: [
                     Icon(Icons.circle, size: 12, color: dotColor),
                     const SizedBox(width: 10),
-                    Text('Live connection: $label', style: textTheme.titleMedium),
+                    Text(
+                      l10n.liveConnectionLabel(label),
+                      style: textTheme.titleMedium,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 Text(
                   lastMsg != null
-                      ? 'Last message: ${Formatters.commandTime(lastMsg)}'
-                      : 'Last message: None yet',
+                      ? l10n.liveLastMessage(Formatters.commandTime(lastMsg))
+                      : l10n.liveLastMessageNone,
                   style: textTheme.bodyMedium?.copyWith(
                     color: colors.onSurface.withValues(alpha: 0.75),
                   ),
                 ),
                 const SizedBox(height: 20),
                 PrimaryButton(
-                  label: 'Reconnect now',
+                  label: l10n.liveReconnectNow,
                   onPressed: () {
                     Navigator.pop(sheetContext);
                     service.reconnectNow();
@@ -79,9 +92,10 @@ class ConnectionIndicator extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(connectionStateProvider).valueOrNull ??
         ref.read(liveServiceProvider).currentState;
+    final isOffline = ref.watch(isOfflineProvider);
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final (dotColor, label) = _appearance(state, colors);
+    final (dotColor, label) = _appearance(context, state, colors, isOffline);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),

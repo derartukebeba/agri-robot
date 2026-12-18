@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../l10n/l10n_extensions.dart';
 import '../network/api_exception.dart';
 import '../providers.dart';
 import '../theme/app_colors.dart';
@@ -17,6 +18,7 @@ class ServerUrlButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final serverUrl = ref.watch(serverUrlProvider);
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
@@ -25,7 +27,7 @@ class ServerUrlButton extends ConsumerWidget {
       onPressed: () => _openDialog(context, ref, serverUrl),
       icon: const Icon(Icons.dns_outlined, size: 18),
       label: Text(
-        'Server: $serverUrl',
+        l10n.serverUrlButton(serverUrl),
         style: textTheme.bodyMedium?.copyWith(
           fontSize: 12,
           color: colors.primary,
@@ -64,17 +66,18 @@ class _ServerUrlDialogState extends ConsumerState<_ServerUrlDialog> {
     super.dispose();
   }
 
-  String? _validateUrl(String? value) {
+  String? _validateUrl(String? value, BuildContext context) {
     final text = value?.trim() ?? '';
     final uri = Uri.tryParse(text);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
-      return 'Enter a valid URL (e.g. http://192.168.14.190:8000)';
+      return context.l10n.serverUrlInvalid;
     }
     return null;
   }
 
   Future<void> _testConnection() async {
     if (_testing || !(_formKey.currentState?.validate() ?? false)) return;
+    final l10n = context.l10n;
     setState(() {
       _testing = true;
       _testOk = null;
@@ -85,7 +88,7 @@ class _ServerUrlDialogState extends ConsumerState<_ServerUrlDialog> {
       if (!mounted) return;
       setState(() {
         _testOk = ok;
-        _testMessage = ok ? 'Connected to server!' : 'Unexpected response.';
+        _testMessage = ok ? l10n.serverConnected : l10n.serverUnexpectedResponse;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -106,11 +109,12 @@ class _ServerUrlDialogState extends ConsumerState<_ServerUrlDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return AlertDialog(
-      title: const Text('Server URL'),
+      title: Text(l10n.serverUrlTitle),
       content: Form(
         key: _formKey,
         child: Column(
@@ -119,11 +123,11 @@ class _ServerUrlDialogState extends ConsumerState<_ServerUrlDialog> {
           children: [
             AppTextField(
               controller: _controller,
-              label: 'Backend URL',
+              label: l10n.serverUrlLabel,
               icon: Icons.link,
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.done,
-              validator: _validateUrl,
+              validator: (v) => _validateUrl(v, context),
             ),
             if (_testMessage != null) ...[
               const SizedBox(height: 12),
@@ -141,15 +145,15 @@ class _ServerUrlDialogState extends ConsumerState<_ServerUrlDialog> {
       actions: [
         OutlinedButton(
           onPressed: _testing ? null : _testConnection,
-          child: Text(_testing ? 'Testing...' : 'Test'),
+          child: Text(_testing ? l10n.serverTesting : l10n.serverTest),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(l10n.commonCancel),
         ),
         FilledButton(
           onPressed: _save,
-          child: const Text('Save'),
+          child: Text(l10n.commonSave),
         ),
       ],
     );

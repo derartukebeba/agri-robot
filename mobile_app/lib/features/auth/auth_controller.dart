@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers.dart';
+import '../../l10n/app_localizations.dart';
 import '../alerts/alerts_controller.dart';
 
 enum AuthStatus { loading, authenticated, unauthenticated }
@@ -34,6 +35,7 @@ class AuthController extends StateNotifier<AuthStatus> {
   }
 
   Future<void> logout() async {
+    await _ref.read(pushServiceProvider).unregisterToken();
     await _ref.read(liveServiceProvider).disconnect(resetSession: true);
     await _ref.read(tokenStorageProvider).deleteToken();
     _invalidateUserData();
@@ -59,37 +61,42 @@ class AuthValidators {
 
   static final _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-  static String? name(String? value) {
+  static String? name(String? value, [AppLocalizations? l10n]) {
     if (value == null || value.trim().isEmpty) {
-      return 'Please enter your name';
+      return l10n?.authValEnterName ?? 'Please enter your name';
     }
     return null;
   }
 
-  static String? email(String? value) {
+  static String? email(String? value, [AppLocalizations? l10n]) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) {
-      return 'Please enter your email';
+      return l10n?.authValEnterEmail ?? 'Please enter your email';
     }
     if (!_emailRegex.hasMatch(text)) {
-      return 'Enter a valid email address';
+      return l10n?.authValValidEmail ?? 'Enter a valid email address';
     }
     return null;
   }
 
-  static String? password(String? value) {
+  static String? password(String? value, [AppLocalizations? l10n]) {
     if (value == null || value.length < 6) {
-      return 'Password must be at least 6 characters';
+      return l10n?.authValPasswordLength ??
+          'Password must be at least 6 characters';
     }
     return null;
   }
 
-  static String? confirmPassword(String? value, String password) {
+  static String? confirmPassword(
+    String? value,
+    String password, [
+    AppLocalizations? l10n,
+  ]) {
     if (value == null || value.isEmpty) {
-      return 'Please confirm your password';
+      return l10n?.authValConfirmPassword ?? 'Please confirm your password';
     }
     if (value != password) {
-      return 'Passwords do not match';
+      return l10n?.authValPasswordsMismatch ?? 'Passwords do not match';
     }
     return null;
   }

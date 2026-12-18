@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
+import '../../core/storage/offline_cache_service.dart';
 import '../../core/widgets/error_state.dart';
 import '../../core/widgets/section_header.dart';
 import '../dashboard/models/device.dart';
+import '../dashboard/widgets/offline_status_banner.dart';
 import 'models/robot_command.dart';
 import 'models/robot_status.dart';
 import 'robot_controller.dart';
@@ -36,12 +39,31 @@ class RobotControlScreen extends ConsumerWidget {
     ref.invalidate(commandHistoryProvider(deviceId));
   }
 
+  String _localizedOutcomeMessage(BuildContext context, CommandOutcome outcome) {
+    final l10n = context.l10n;
+    final actionLabel = l10n.commandActionLabel(outcome.action);
+    switch (outcome.status) {
+      case CommandStatus.accepted:
+        return l10n.cmdOutcomeAccepted(actionLabel);
+      case CommandStatus.done:
+        return l10n.cmdOutcomeDone(actionLabel);
+      case CommandStatus.failed:
+        return l10n.cmdOutcomeFailed(actionLabel);
+      case CommandStatus.timeout:
+        return l10n.robotDidNotRespond;
+      case CommandStatus.sent:
+      case CommandStatus.unknown:
+        return l10n.cmdOutcomeSent(actionLabel);
+    }
+  }
+
   Future<bool> _confirmAction(
     BuildContext context, {
     required String title,
     required String message,
     required String confirmLabel,
   }) async {
+    final l10n = context.l10n;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -50,7 +72,7 @@ class RobotControlScreen extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -68,11 +90,14 @@ class RobotControlScreen extends ConsumerWidget {
     Future<CommandOutcome?> Function() action, {
     bool skipOfflineCheck = false,
   }) async {
+    final l10n = context.l10n;
+    final isOffline = ref.read(isOfflineProvider);
     final latestStatus = ref.read(robotStatusProvider(deviceId)).valueOrNull;
-    if (!skipOfflineCheck && (latestStatus == null || !latestStatus.isEffectiveOnline())) {
+    if (!skipOfflineCheck &&
+        (isOffline || latestStatus == null || !latestStatus.isEffectiveOnline())) {
       _showSnackBar(
         context,
-        'Robot is offline. Command was not sent.',
+        l10n.robotOfflineCommandBlocked,
         isError: true,
       );
       return;
@@ -83,13 +108,17 @@ class RobotControlScreen extends ConsumerWidget {
       if (!context.mounted || outcome == null) return;
       final isError = outcome.status == CommandStatus.failed ||
           outcome.status == CommandStatus.timeout;
-      _showSnackBar(context, outcome.message, isError: isError);
+      _showSnackBar(
+        context,
+        _localizedOutcomeMessage(context, outcome),
+        isError: isError,
+      );
     } on ApiException catch (e) {
       if (!context.mounted) return;
       _showSnackBar(context, e.message, isError: true);
     } catch (_) {
       if (!context.mounted) return;
-      _showSnackBar(context, 'Could not send command.', isError: true);
+      _showSnackBar(context, l10n.robotCommandSendError, isError: true);
     }
   }
 
@@ -111,14 +140,18 @@ class RobotControlScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final statusAsync = ref.watch(robotStatusProvider(deviceId));
     final historyAsync = ref.watch(commandHistoryProvider(deviceId));
     final controlState = ref.watch(robotControllerProvider(deviceId));
     final devices = ref.watch(devicesProvider).valueOrNull;
+    final isOffline = ref.watch(isOfflineProvider);
+    final freshness = ref.watch(deviceFreshnessProvider(deviceId));
+    final lastUpdated = ref.watch(deviceLastUpdatedProvider(deviceId));
     final robotName = _robotName(devices);
 
     final status = statusAsync.valueOrNull;
-    final effectiveOnline = status != null && status.isEffectiveOnline();
+    final effectiveOnline = !isOffline && status != null && status.isEffectiveOnline();
 
     return Scaffold(
       appBar: AppBar(title: Text(robotName)),
@@ -140,20 +173,29 @@ class RobotControlScreen extends ConsumerWidget {
       body: statusAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorState(
-          message: e is ApiException ? e.message : 'Unable to load robot status.',
+          message: e is ApiException ? e.message : l10n.robotLoadStatusError,
           onRetry: () => _refresh(ref),
         ),
         data: (currentStatus) {
-          final isOnline = currentStatus.isEffectiveOnline();
-          final offlineReason = !currentStatus.online
-              ? 'Robot is currently offline. Controls are disabled until it reconnects.'
-              : 'Status is older than 60 seconds. Treating robot as offline for safety.';
+          final isOnline = !isOffline && currentStatus.isEffectiveOnline();
+          final offlineReason = isOffline
+              ? l10n.offlineRobotControlWarning
+              : !currentStatus.online
+                  ? l10n.robotOfflineReasonDisconnected
+                  : l10n.robotOfflineReasonStale;
 
           return RefreshIndicator(
             onRefresh: () => _refresh(ref),
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (isOffline || freshness == DataFreshness.cached) ...[
+                  OfflineStatusBanner(
+                    lastUpdated: lastUpdated ?? currentStatus.lastSeen,
+                    onRetry: () => _refresh(ref),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 RobotStatusCard(
                   robotName: robotName,
                   status: currentStatus,
@@ -171,7 +213,7 @@ class RobotControlScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Operating mode',
+                          l10n.robotOperatingMode,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 12),
@@ -179,16 +221,16 @@ class RobotControlScreen extends ConsumerWidget {
                           width: double.infinity,
                           child: SegmentedButton<RobotMode>(
                             emptySelectionAllowed: true,
-                            segments: const [
+                            segments: [
                               ButtonSegment(
                                 value: RobotMode.auto,
-                                label: Text('Auto'),
-                                icon: Icon(Icons.auto_mode_outlined),
+                                label: Text(l10n.robotModeAuto),
+                                icon: const Icon(Icons.auto_mode_outlined),
                               ),
                               ButtonSegment(
                                 value: RobotMode.manual,
-                                label: Text('Manual'),
-                                icon: Icon(Icons.gamepad_outlined),
+                                label: Text(l10n.robotModeManual),
+                                icon: const Icon(Icons.gamepad_outlined),
                               ),
                             ],
                             selected: {
@@ -202,12 +244,13 @@ class RobotControlScreen extends ConsumerWidget {
                                     if (selection.isEmpty) return;
                                     final nextMode = selection.first;
                                     if (nextMode == currentStatus.mode) return;
+                                    final fromLabel = l10n.robotModeLabel(currentStatus.mode);
+                                    final toLabel = l10n.robotModeLabel(nextMode);
                                     final ok = await _confirmAction(
                                       context,
-                                      title: 'Switch to ${nextMode.label} mode?',
-                                      message:
-                                          'The robot will switch from ${currentStatus.mode.label} to ${nextMode.label} mode.',
-                                      confirmLabel: 'Switch mode',
+                                      title: l10n.robotSwitchModeTitle(toLabel),
+                                      message: l10n.robotSwitchModeMessage(fromLabel, toLabel),
+                                      confirmLabel: l10n.robotSwitchModeConfirm,
                                     );
                                     if (!ok || !context.mounted) return;
                                     await _runGuardedCommand(
@@ -233,9 +276,9 @@ class RobotControlScreen extends ConsumerWidget {
                   onStart: () async {
                     final ok = await _confirmAction(
                       context,
-                      title: 'Start robot?',
-                      message: 'Start autonomous operation on $robotName.',
-                      confirmLabel: 'Start',
+                      title: l10n.robotStartConfirmTitle,
+                      message: l10n.robotStartConfirmMessage(robotName),
+                      confirmLabel: l10n.robotStartShort,
                     );
                     if (!ok || !context.mounted) return;
                     await _runGuardedCommand(
@@ -247,9 +290,9 @@ class RobotControlScreen extends ConsumerWidget {
                   onStop: () async {
                     final ok = await _confirmAction(
                       context,
-                      title: 'Stop robot?',
-                      message: 'Stop $robotName and pause its current task.',
-                      confirmLabel: 'Stop',
+                      title: l10n.robotStopConfirmTitle,
+                      message: l10n.robotStopConfirmMessage(robotName),
+                      confirmLabel: l10n.robotStopShort,
                     );
                     if (!ok || !context.mounted) return;
                     await _runGuardedCommand(
@@ -278,10 +321,13 @@ class RobotControlScreen extends ConsumerWidget {
                   onSend: (lat, lon) async {
                     final ok = await _confirmAction(
                       context,
-                      title: 'Send robot here?',
-                      message:
-                          'Navigate $robotName to (${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}).',
-                      confirmLabel: 'Send',
+                      title: l10n.robotSendConfirmTitle,
+                      message: l10n.robotSendConfirmMessage(
+                        robotName,
+                        lat.toStringAsFixed(4),
+                        lon.toStringAsFixed(4),
+                      ),
+                      confirmLabel: l10n.robotSendConfirm,
                     );
                     if (!ok || !context.mounted) return;
                     await _runGuardedCommand(
@@ -292,7 +338,7 @@ class RobotControlScreen extends ConsumerWidget {
                   },
                 ),
                 const SizedBox(height: 12),
-                const SectionHeader(title: 'Command history'),
+                SectionHeader(title: l10n.robotCommandHistory),
                 historyAsync.when(
                   loading: () => const Padding(
                     padding: EdgeInsets.all(24),
@@ -301,7 +347,7 @@ class RobotControlScreen extends ConsumerWidget {
                   error: (e, _) => ErrorState(
                     message: e is ApiException
                         ? e.message
-                        : 'Unable to load command history.',
+                        : l10n.robotLoadHistoryError,
                     onRetry: () => ref.invalidate(commandHistoryProvider(deviceId)),
                   ),
                   data: (commands) => CommandHistoryList(
@@ -326,6 +372,7 @@ class _OfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -346,7 +393,7 @@ class _OfflineBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Robot is offline',
+                  l10n.robotOfflineTitle,
                   style: textTheme.titleMedium?.copyWith(color: colors.error),
                 ),
                 const SizedBox(height: 2),

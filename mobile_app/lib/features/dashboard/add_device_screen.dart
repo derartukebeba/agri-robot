@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/l10n/l10n_extensions.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/app_text_field.dart';
@@ -29,22 +30,26 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
     super.dispose();
   }
 
-  String? _validateDeviceId(String? value) {
+  String? _validateDeviceId(String? value, BuildContext context) {
+    final l10n = context.l10n;
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Please enter a device ID';
+    if (text.isEmpty) return l10n.deviceValEnterId;
     if (text.contains(RegExp(r'[\s/]'))) {
-      return 'Device ID cannot contain spaces or "/"';
+      return l10n.deviceValIdInvalid;
     }
     return null;
   }
 
-  String? _validateName(String? value) {
-    if (value == null || value.trim().isEmpty) return 'Please enter a device name';
+  String? _validateName(String? value, BuildContext context) {
+    if (value == null || value.trim().isEmpty) {
+      return context.l10n.deviceValEnterName;
+    }
     return null;
   }
 
   Future<void> _submit() async {
     if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
+    final l10n = context.l10n;
 
     setState(() => _saving = true);
     try {
@@ -58,7 +63,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('Device added')));
+        ..showSnackBar(SnackBar(content: Text(l10n.deviceAddedMessage)));
       context.pop();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -73,8 +78,10 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Add device')),
+      appBar: AppBar(title: Text(l10n.deviceAddTitle)),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -84,32 +91,41 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
               children: [
                 AppTextField(
                   controller: _deviceIdController,
-                  label: 'Device ID',
+                  label: l10n.deviceIdLabel,
                   icon: Icons.tag,
                   textInputAction: TextInputAction.next,
-                  validator: _validateDeviceId,
+                  validator: (v) => _validateDeviceId(v, context),
                   enabled: !_saving,
                 ),
                 const SizedBox(height: 16),
                 AppTextField(
                   controller: _nameController,
-                  label: 'Name',
+                  label: l10n.deviceNameLabel,
                   icon: Icons.sensors,
                   textInputAction: TextInputAction.next,
-                  validator: _validateName,
+                  validator: (v) => _validateName(v, context),
                   enabled: !_saving,
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: _kind,
-                  decoration: const InputDecoration(
-                    labelText: 'Kind',
-                    prefixIcon: Icon(Icons.category_outlined),
+                  decoration: InputDecoration(
+                    labelText: l10n.deviceKindLabel,
+                    prefixIcon: const Icon(Icons.category_outlined),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'soil_node', child: Text('Soil Node')),
-                    DropdownMenuItem(value: 'rover', child: Text('Rover')),
-                    DropdownMenuItem(value: 'robot', child: Text('Robot')),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'soil_node',
+                      child: Text(l10n.deviceKindSoilNode),
+                    ),
+                    DropdownMenuItem(
+                      value: 'rover',
+                      child: Text(l10n.deviceKindRover),
+                    ),
+                    DropdownMenuItem(
+                      value: 'robot',
+                      child: Text(l10n.deviceKindRobot),
+                    ),
                   ],
                   onChanged: _saving
                       ? null
@@ -120,7 +136,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
                 const SizedBox(height: 16),
                 AppTextField(
                   controller: _fieldNameController,
-                  label: 'Field name (optional)',
+                  label: l10n.deviceFieldNameLabel,
                   icon: Icons.landscape_outlined,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) => _submit(),
@@ -128,7 +144,7 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
                 ),
                 const SizedBox(height: 24),
                 PrimaryButton(
-                  label: 'Add device',
+                  label: l10n.deviceAddTitle,
                   loading: _saving,
                   onPressed: _submit,
                 ),

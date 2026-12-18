@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 
 // TODO: Set kEnableManualDrive = true once robot firmware supports hold-to-move commands.
 const bool kEnableManualDrive = false;
@@ -17,17 +18,18 @@ class ManualDrivePad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
-            Text('Manual drive', style: textTheme.titleMedium),
+            Text(l10n.robotManualDrive, style: textTheme.titleMedium),
             const SizedBox(height: 12),
             _HoldDirectionButton(
               icon: Icons.arrow_upward,
-              label: 'Forward',
+              label: l10n.robotForward,
               enabled: enabled,
               onPressed: () => onMoveStart('forward'),
               onReleased: onMoveStop,
@@ -38,7 +40,7 @@ class ManualDrivePad extends StatelessWidget {
               children: [
                 _HoldDirectionButton(
                   icon: Icons.arrow_back,
-                  label: 'Left',
+                  label: l10n.robotLeft,
                   enabled: enabled,
                   onPressed: () => onMoveStart('left'),
                   onReleased: onMoveStop,
@@ -47,12 +49,12 @@ class ManualDrivePad extends StatelessWidget {
                 FilledButton.tonalIcon(
                   onPressed: enabled ? onMoveStop : null,
                   icon: const Icon(Icons.stop),
-                  label: const Text('Stop'),
+                  label: Text(l10n.robotStopShort),
                 ),
                 const SizedBox(width: 12),
                 _HoldDirectionButton(
                   icon: Icons.arrow_forward,
-                  label: 'Right',
+                  label: l10n.robotRight,
                   enabled: enabled,
                   onPressed: () => onMoveStart('right'),
                   onReleased: onMoveStop,
@@ -62,7 +64,7 @@ class ManualDrivePad extends StatelessWidget {
             const SizedBox(height: 8),
             _HoldDirectionButton(
               icon: Icons.arrow_downward,
-              label: 'Back',
+              label: l10n.robotBack,
               enabled: enabled,
               onPressed: () => onMoveStart('back'),
               onReleased: onMoveStop,

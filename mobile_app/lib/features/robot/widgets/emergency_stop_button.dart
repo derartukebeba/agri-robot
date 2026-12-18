@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/l10n_extensions.dart';
 
 class EmergencyStopButton extends StatefulWidget {
   const EmergencyStopButton({
@@ -55,6 +56,7 @@ class _EmergencyStopButtonState extends State<EmergencyStopButton>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final active = widget.enabled && !widget.sending;
@@ -106,13 +108,16 @@ class _EmergencyStopButtonState extends State<EmergencyStopButton>
                         ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  widget.sending
-                      ? 'SENDING EMERGENCY STOP...'
-                      : 'HOLD 1s FOR EMERGENCY STOP',
-                  style: textTheme.titleMedium?.copyWith(
-                    color: colors.onError,
-                    fontSize: 14,
+                Flexible(
+                  child: Text(
+                    widget.sending
+                        ? l10n.robotEmergencySending
+                        : l10n.robotEmergencyHold,
+                    style: textTheme.titleMedium?.copyWith(
+                      color: colors.onError,
+                      fontSize: 14,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ),
               ],
