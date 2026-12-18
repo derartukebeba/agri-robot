@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers.dart';
 import '../../l10n/app_localizations.dart';
@@ -38,18 +39,23 @@ class AuthController extends StateNotifier<AuthStatus> {
     await _ref.read(pushServiceProvider).unregisterToken();
     await _ref.read(liveServiceProvider).disconnect(resetSession: true);
     await _ref.read(tokenStorageProvider).deleteToken();
+    await _ref.read(offlineCacheServiceProvider).clearAll();
     _invalidateUserData();
     if (mounted) state = AuthStatus.unauthenticated;
   }
 
   void forceLogout() {
     _ref.read(liveServiceProvider).disconnect(resetSession: true);
+    unawaited(_ref.read(offlineCacheServiceProvider).clearAll());
     _invalidateUserData();
     if (mounted) state = AuthStatus.unauthenticated;
   }
 
   void _invalidateUserData() {
     _ref.invalidate(devicesProvider);
+    _ref.invalidate(devicesFreshnessProvider);
+    _ref.invalidate(devicesLastUpdatedProvider);
+    _ref.invalidate(robotStatusProvider);
     _ref.invalidate(alertsProvider);
     _ref.invalidate(alertsControllerProvider);
     _ref.invalidate(alertRulesControllerProvider);

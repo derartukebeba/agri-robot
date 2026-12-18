@@ -34,3 +34,19 @@ class OromoCupertinoLocalizationsDelegate
   @override
   bool shouldReload(OromoCupertinoLocalizationsDelegate old) => false;
 }
+
+/// Provides [WidgetsLocalizations] fallback for Afaan Oromoo (`om`).
+class OromoWidgetsLocalizationsDelegate
+    extends LocalizationsDelegate<WidgetsLocalizations> {
+  const OromoWidgetsLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) => locale.languageCode == 'om';
+
+  @override
+  Future<WidgetsLocalizations> load(Locale locale) =>
+      GlobalWidgetsLocalizations.delegate.load(const Locale('en'));
+
+  @override
+  bool shouldReload(OromoWidgetsLocalizationsDelegate old) => false;
+}

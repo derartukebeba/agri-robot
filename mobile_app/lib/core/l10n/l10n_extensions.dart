@@ -15,6 +15,7 @@ List<LocalizationsDelegate<dynamic>> get agriLocalizationsDelegates => [
       ...AppLocalizations.localizationsDelegates,
       const OromoMaterialLocalizationsDelegate(),
       const OromoCupertinoLocalizationsDelegate(),
+      const OromoWidgetsLocalizationsDelegate(),
     ];
 
 extension LocalizedLabels on AppLocalizations {

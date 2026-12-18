@@ -539,9 +539,15 @@ class RobotStatusNotifier extends StateNotifier<AsyncValue<RobotStatus>> {
         _ref.read(liveServiceProvider).currentState;
     _syncFallbackTimer(initialConn);
 
-    _ref.listen<AsyncValue<LiveConnectionState>>(connectionStateProvider, (_, next) {
+    _ref.listen<AsyncValue<LiveConnectionState>>(connectionStateProvider, (prev, next) {
       final conn = next.valueOrNull;
-      if (conn != null) _syncFallbackTimer(conn);
+      if (conn != null) {
+        _syncFallbackTimer(conn);
+        if (conn == LiveConnectionState.connected &&
+            prev?.valueOrNull != LiveConnectionState.connected) {
+          refresh();
+        }
+      }
     });
   }
 

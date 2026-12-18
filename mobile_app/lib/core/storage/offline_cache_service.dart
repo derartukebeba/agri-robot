@@ -235,9 +235,37 @@ class OfflineCacheService {
     }
   }
 
+  /// Clears cached devices, sensors, and robot status on logout/account switch.
+  Future<void> clearAll() async {
+    _memorySensorCache.clear();
+    _memoryDevicesCache = null;
+    _memoryRobotCache.clear();
+    try {
+      final prefs = await _getPrefs();
+      if (prefs == null) return;
+      final keysToRemove = prefs
+          .getKeys()
+          .where(
+            (k) =>
+                k == _devicesKey ||
+                k.startsWith(_sensorPrefix) ||
+                k.startsWith(_robotPrefix),
+          )
+          .toList();
+      for (final key in keysToRemove) {
+        await prefs.remove(key);
+      }
+    } catch (_) {}
+  }
+
   Future<CachedRobotStatusSnapshot?> readRobotStatus(String deviceId) async {
     final mem = _memoryRobotCache[deviceId];
-    if (mem != null) return mem;
+    if (mem != null) {
+      return CachedRobotStatusSnapshot(
+        status: mem.status.copyWith(online: false),
+        updatedAt: mem.updatedAt,
+      );
+    }
 
     try {
       final prefs = await _getPrefs();
