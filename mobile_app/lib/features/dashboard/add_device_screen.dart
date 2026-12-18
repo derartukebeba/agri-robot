@@ -6,6 +6,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 
 class AddDeviceScreen extends ConsumerStatefulWidget {
   const AddDeviceScreen({super.key});
@@ -64,7 +65,11 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(l10n.deviceAddedMessage)));
-      context.pop();
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/dashboard');
+      }
     } on ApiException catch (e) {
       if (!mounted) return;
       final colors = Theme.of(context).colorScheme;
@@ -79,13 +84,19 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final inWebShell = WebShellScope.isActive(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.deviceAddTitle)),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell ? null : AppBar(title: Text(l10n.deviceAddTitle)),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Form(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Form(
             key: _formKey,
             child: Column(
               children: [
@@ -149,6 +160,8 @@ class _AddDeviceScreenState extends ConsumerState<AddDeviceScreen> {
                   onPressed: _submit,
                 ),
               ],
+            ),
+          ),
             ),
           ),
         ),

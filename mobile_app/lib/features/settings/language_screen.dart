@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/l10n_extensions.dart';
 import '../../core/l10n/locale_controller.dart';
 import '../../core/storage/locale_storage.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import '../../l10n/app_localizations.dart';
 
 class LanguageScreen extends ConsumerWidget {
@@ -26,9 +27,11 @@ class LanguageScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final inWebShell = WebShellScope.isActive(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.languageScreenTitle)),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell ? null : AppBar(title: Text(l10n.languageScreenTitle)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

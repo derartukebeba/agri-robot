@@ -5,6 +5,7 @@ import '../../core/l10n/l10n_extensions.dart';
 import '../../core/l10n/locale_controller.dart';
 import '../../core/providers.dart';
 import '../../core/storage/locale_storage.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import '../../core/widgets/server_url_button.dart';
 import '../auth/auth_controller.dart';
 
@@ -48,9 +49,11 @@ class SettingsScreen extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final pushState = ref.watch(pushStateProvider);
     final currentLocale = ref.watch(localeControllerProvider);
+    final inWebShell = WebShellScope.isActive(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.settingsTitle)),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell ? null : AppBar(title: Text(l10n.settingsTitle)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

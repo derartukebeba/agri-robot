@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../core/push/push_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/error_state.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import 'models/notification_settings.dart';
 import 'notification_settings_controller.dart';
 
@@ -117,9 +118,11 @@ class _NotificationSettingsScreenState
     final pushState = ref.watch(pushStateProvider);
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final inWebShell = WebShellScope.isActive(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.notifSettingsTitle)),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell ? null : AppBar(title: Text(l10n.notifSettingsTitle)),
       body: settingsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => ErrorState(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/alerts/alerts_controller.dart';
 import '../features/auth/auth_controller.dart';
@@ -102,7 +103,9 @@ class ServerUrlNotifier extends StateNotifier<String> {
     try {
       final saved = await _ref.read(tokenStorageProvider).readServerUrl();
       if (!mounted || saved == null || saved.trim().isEmpty) return;
-      final normalized = _normalize(saved);
+      final normalized = kIsWeb && saved.contains('10.0.2.2')
+          ? AppConfig.apiBase
+          : _normalize(saved);
       state = normalized;
     } catch (_) {}
   }
@@ -113,7 +116,10 @@ class ServerUrlNotifier extends StateNotifier<String> {
     if (mounted) state = normalized;
   }
 
-  static String _normalize(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
+  static String _normalize(String url) {
+    var normalized = url.trim().replaceAll(RegExp(r'/+$'), '');
+    return normalized.replaceFirst(RegExp(r'/api/v1/?$'), '');
+  }
 }
 
 final apiProvider = Provider<ApiClient>((ref) {

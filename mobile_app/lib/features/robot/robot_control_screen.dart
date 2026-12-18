@@ -5,6 +5,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/providers.dart';
 import '../../core/storage/offline_cache_service.dart';
 import '../../core/widgets/error_state.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import '../../core/widgets/section_header.dart';
 import '../dashboard/models/device.dart';
 import '../dashboard/widgets/offline_status_banner.dart';
@@ -152,9 +153,11 @@ class RobotControlScreen extends ConsumerWidget {
 
     final status = statusAsync.valueOrNull;
     final effectiveOnline = !isOffline && status != null && status.isEffectiveOnline();
+    final inWebShell = WebShellScope.isActive(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(robotName)),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell ? null : AppBar(title: Text(robotName)),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(

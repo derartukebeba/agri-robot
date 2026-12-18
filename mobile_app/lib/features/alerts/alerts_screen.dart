@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/error_state.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import '../../core/widgets/section_header.dart';
 import '../dashboard/models/device.dart';
 import 'alert_rule_editor.dart';
@@ -35,22 +36,52 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final inWebShell = WebShellScope.isActive(context);
+    final colors = Theme.of(context).colorScheme;
+
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(l10n.alertsTitle),
-          bottom: TabBar(
-            tabs: [
-              Tab(text: l10n.alertsTabAlerts),
-              Tab(text: l10n.alertsTabRules),
-            ],
-          ),
-        ),
-        body: const TabBarView(
+        backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+        appBar: inWebShell
+            ? null
+            : AppBar(
+                title: Text(l10n.alertsTitle),
+                bottom: TabBar(
+                  tabs: [
+                    Tab(text: l10n.alertsTabAlerts),
+                    Tab(text: l10n.alertsTabRules),
+                  ],
+                ),
+              ),
+        body: Column(
           children: [
-            _AlertsTab(),
-            _RulesTab(),
+            if (inWebShell)
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: ResponsiveWebShell.borderColor),
+                ),
+                child: TabBar(
+                  labelColor: colors.primary,
+                  unselectedLabelColor: const Color(0xFF5A6D63),
+                  indicatorColor: colors.primary,
+                  tabs: [
+                    Tab(text: l10n.alertsTabAlerts),
+                    Tab(text: l10n.alertsTabRules),
+                  ],
+                ),
+              ),
+            const Expanded(
+              child: TabBarView(
+                children: [
+                  _AlertsTab(),
+                  _RulesTab(),
+                ],
+              ),
+            ),
           ],
         ),
       ),

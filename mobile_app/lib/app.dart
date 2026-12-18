@@ -8,6 +8,7 @@ import 'core/live/live_event.dart';
 import 'core/providers.dart';
 import 'core/storage/locale_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/responsive_web_shell.dart';
 import 'features/alerts/alerts_controller.dart';
 import 'features/alerts/alerts_screen.dart';
 import 'features/auth/auth_controller.dart';
@@ -22,6 +23,7 @@ import 'features/robot/robot_control_screen.dart';
 import 'features/settings/language_screen.dart';
 import 'features/settings/notification_settings_screen.dart';
 import 'features/settings/settings_screen.dart';
+
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
@@ -57,29 +59,37 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
-      GoRoute(path: '/dashboard', builder: (_, __) => const DashboardScreen()),
-      GoRoute(path: '/devices/add', builder: (_, __) => const AddDeviceScreen()),
-      GoRoute(
-        path: '/device/:id',
-        builder: (_, s) => DeviceDetailScreen(deviceId: s.pathParameters['id']!),
-      ),
-      GoRoute(
-        path: '/robot/:id',
-        builder: (_, s) => RobotControlScreen(deviceId: s.pathParameters['id']!),
-      ),
-      GoRoute(path: '/alerts', builder: (_, __) => const AlertsScreen()),
-      GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
-      GoRoute(
-        path: '/settings/notifications',
-        builder: (_, __) => const NotificationSettingsScreen(),
-      ),
-      GoRoute(
-        path: '/settings/language',
-        builder: (_, __) => const LanguageScreen(),
-      ),
-      GoRoute(
-        path: '/settings/help',
-        builder: (_, __) => const HelpCenterScreen(),
+      ShellRoute(
+        builder: (_, state, child) => ResponsiveWebShell(
+          currentPath: state.matchedLocation,
+          child: child,
+        ),
+        routes: [
+          GoRoute(path: '/dashboard', builder: (_, __) => const DashboardScreen()),
+          GoRoute(path: '/devices/add', builder: (_, __) => const AddDeviceScreen()),
+          GoRoute(
+            path: '/device/:id',
+            builder: (_, s) => DeviceDetailScreen(deviceId: s.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/robot/:id',
+            builder: (_, s) => RobotControlScreen(deviceId: s.pathParameters['id']!),
+          ),
+          GoRoute(path: '/alerts', builder: (_, __) => const AlertsScreen()),
+          GoRoute(path: '/settings', builder: (_, __) => const SettingsScreen()),
+          GoRoute(
+            path: '/settings/notifications',
+            builder: (_, __) => const NotificationSettingsScreen(),
+          ),
+          GoRoute(
+            path: '/settings/language',
+            builder: (_, __) => const LanguageScreen(),
+          ),
+          GoRoute(
+            path: '/settings/help',
+            builder: (_, __) => const HelpCenterScreen(),
+          ),
+        ],
       ),
     ],
   );

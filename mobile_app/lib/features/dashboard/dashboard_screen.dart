@@ -11,11 +11,11 @@ import '../../core/storage/offline_cache_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/error_state.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import '../../core/widgets/sensor_tile.dart';
 import '../../core/widgets/status_dot.dart';
 import '../alerts/alerts_controller.dart';
 import '../alerts/models/alert_item.dart';
-import '../auth/auth_controller.dart';
 import 'models/device.dart';
 import 'models/sensor_reading.dart';
 import 'widgets/connection_indicator.dart';
@@ -88,30 +88,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ref.read(liveServiceProvider).reconnectNow();
   }
 
-  Future<void> _confirmLogout() async {
-    final l10n = context.l10n;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.authLogoutConfirmTitle),
-        content: Text(l10n.authLogoutConfirmMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.authLogout),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await ref.read(authControllerProvider.notifier).logout();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen<AsyncValue<LiveConnectionState>>(connectionStateProvider, (_, next) {
@@ -127,10 +103,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final devicesFreshness = ref.watch(devicesFreshnessProvider);
     final devicesLastUpdated = ref.watch(devicesLastUpdatedProvider);
     final colors = Theme.of(context).colorScheme;
+    final inWebShell = WebShellScope.isActive(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.dashboardTitle),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      endDrawer: inWebShell
+          ? null
+          : const AgriRightNavigationPanel(
+              currentPath: '/dashboard',
+              inDrawer: true,
+            ),
+      appBar: inWebShell
+          ? null
+          : AppBar(
+              title: Text(l10n.dashboardTitle),
         actions: [
           const ConnectionIndicator(),
           const SizedBox(width: 4),
@@ -150,53 +136,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             icon: const Icon(Icons.add),
             onPressed: () => context.push('/devices/add'),
           ),
-          PopupMenuButton<String>(
-            tooltip: l10n.dashboardMenuTooltip,
-            onSelected: (value) {
-              if (value == 'notifications') {
-                context.push('/settings/notifications');
-              } else if (value == 'settings') {
-                context.push('/settings');
-              } else if (value == 'help') {
-                context.push('/settings/help');
-              } else if (value == 'logout') {
-                _confirmLogout();
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'notifications',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.notifications_active_outlined),
-                  title: Text(l10n.settingsNotificationsTitle),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'settings',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.settings_outlined),
-                  title: Text(l10n.navSettings),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'help',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.help_outline),
-                  title: Text(l10n.navHelpCenter),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'logout',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.logout),
-                  title: Text(l10n.authLogout),
-                ),
-              ),
-            ],
+          Builder(
+            builder: (btnContext) => IconButton(
+              tooltip: l10n.dashboardMenuTooltip,
+              icon: const Icon(Icons.menu),
+              onPressed: () => Scaffold.of(btnContext).openEndDrawer(),
+            ),
           ),
         ],
       ),
@@ -577,19 +522,29 @@ class _SensorGrid extends StatelessWidget {
       ),
     ];
 
-    return Column(
-      children: [
-        for (var i = 0; i < tiles.length; i += 2) ...[
-          if (i > 0) const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(child: tiles[i]),
-              const SizedBox(width: 10),
-              Expanded(child: tiles[i + 1]),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 680 ? 4 : 2;
+        return Column(
+          children: [
+            for (var i = 0; i < tiles.length; i += columns) ...[
+              if (i > 0) const SizedBox(height: 10),
+              Row(
+                children: [
+                  for (var j = 0; j < columns; j++) ...[
+                    if (j > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: (i + j) < tiles.length
+                          ? tiles[i + j]
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
             ],
-          ),
-        ],
-      ],
+          ],
+        );
+      },
     );
   }
 }

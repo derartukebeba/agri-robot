@@ -44,7 +44,8 @@ class ApiClient {
   late final Dio dio;
 
   void setBaseUrl(String baseUrl) {
-    final normalized = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    var normalized = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    normalized = normalized.replaceFirst(RegExp(r'/api/v1/?$'), '');
     dio.options.baseUrl = '$normalized/api/v1';
   }
 

@@ -10,6 +10,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/error_state.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 import '../../core/widgets/status_dot.dart';
 import '../alerts/alerts_controller.dart';
 import '../alerts/models/alert_rule.dart';
@@ -65,10 +66,15 @@ class _DeviceDetailScreenState extends ConsumerState<DeviceDetailScreen> {
       ('battery', l10n.sensorBattery),
     ];
 
+    final inWebShell = WebShellScope.isActive(context);
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text(device?.name ?? widget.deviceId),
-      ),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell
+          ? null
+          : AppBar(
+              title: Text(device?.name ?? widget.deviceId),
+            ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

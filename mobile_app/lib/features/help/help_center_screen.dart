@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/l10n/l10n_extensions.dart';
+import '../../core/widgets/responsive_web_shell.dart';
 
 class HelpSectionItem {
   const HelpSectionItem({
@@ -80,8 +81,11 @@ class HelpCenterScreen extends StatelessWidget {
       ),
     ];
 
+    final inWebShell = WebShellScope.isActive(context);
+
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.helpCenterTitle)),
+      backgroundColor: inWebShell ? ResponsiveWebShell.canvasBg : null,
+      appBar: inWebShell ? null : AppBar(title: Text(l10n.helpCenterTitle)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
